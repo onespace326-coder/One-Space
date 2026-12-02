@@ -358,6 +358,14 @@
     if (!response.ok) throw new Error(result.error || `Gmail action failed (${response.status}).`);
     return result;
   }
+  window.onespaceGmailAction = callGmailAction;
+  // Keep an optimistic change visible if a reload lands before the server has written it back.
+  function holdOverlay(message) {
+    if (!message || !message.id) return;
+    const o = (window.__onespaceMailOverlay = window.__onespaceMailOverlay || {});
+    o[message.id] = { until: Date.now() + 90000, fields: Object.fromEntries(['unread', 'starred', 'archived', 'trashed', 'folder'].map(k => [k, message[k]])) };
+  }
+  function releaseOverlay(message) { if (message && window.__onespaceMailOverlay) delete window.__onespaceMailOverlay[message.id]; }
   function flashMailActionError(error) {
     console.error('OneSpace Gmail action:', error);
     window.toast?.(error?.message || 'Gmail action failed.');
@@ -370,7 +378,9 @@
       const wasUnread = !!message?.unread;
       const result = originalSelectMail.apply(this, arguments);
       if (wasUnread && message?.provider === 'Gmail') {
+        holdOverlay(message);
         callGmailAction(message, 'mark_read').catch(error => {
+          releaseOverlay(message);
           message.unread = true;
           window.renderMail?.();
           flashMailActionError(error);
@@ -410,8 +420,9 @@
       }
       try { ensureGmailMessage(message); } catch (error) { flashMailActionError(error); return; }
       original.apply(this, arguments);
+      holdOverlay(message);
       try { await callGmailAction(message, action); }
-      catch (error) { Object.assign(message, snap); repaint(); flashMailActionError(error); }
+      catch (error) { Object.assign(message, snap); releaseOverlay(message); repaint(); flashMailActionError(error); }
     };
   }
   optimistic('toggleMailStar', m => (m.starred ? 'unstar' : 'star'));
@@ -433,7 +444,7 @@
         else if (action === 'read') message.unread = false;
       };
       const jobs = selected.map(id => ({ id, message: findMail(id) })).filter(j => j.message);
-      jobs.forEach(j => { j.snap = snapshotOf(j.message); apply(j.message); });
+      jobs.forEach(j => { j.snap = snapshotOf(j.message); apply(j.message); holdOverlay(j.message); });
       bulk.clear(); document.getElementById('mailBulkActions')?.classList.remove('show');
       window.__mailBulkReset?.(); repaint();
       let failed = 0, localOnly = 0, sample = '';
@@ -441,7 +452,7 @@
         const chunk = jobs.slice(i, i + 5);
         const results = await Promise.allSettled(chunk.map(j => { if (!j.message.providerMessageId) return Promise.resolve({ localOnly: true }); ensureGmailMessage(j.message); return callGmailAction(j.message, gmailAction); }));
         results.forEach((r, k) => {
-          if (r.status === 'rejected') { failed++; sample = sample || (r.reason?.message || 'Gmail action failed.'); Object.assign(chunk[k].message, chunk[k].snap); }
+          if (r.status === 'rejected') { failed++; sample = sample || (r.reason?.message || 'Gmail action failed.'); Object.assign(chunk[k].message, chunk[k].snap); releaseOverlay(chunk[k].message); }
           else if (r.value?.localOnly) localOnly++;
         });
       }
@@ -461,8 +472,25 @@
       if (!message || !message.unread) return originalMarkEmailHandled.apply(this, arguments);
       const snap = snapshotOf(message);
       originalMarkEmailHandled.apply(this, arguments);
+      holdOverlay(message);
       try { ensureGmailMessage(message); await callGmailAction(message, 'mark_read'); }
-      catch (error) { Object.assign(message, snap); repaint(); flashMailActionError(error); }
+      catch (error) { Object.assign(message, snap); releaseOverlay(message); repaint(); flashMailActionError(error); }
+    };
+  }
+
+  // Overview "recent emails" opens mail through openMail(), which only changed the browser copy:
+  // Gmail stayed unread and the next reload put the mail back as unread. Write it through to Gmail.
+  const originalOpenMail = window.openMail;
+  if (typeof originalOpenMail === 'function') {
+    window.openMail = function (id) {
+      const message = findMail(id);
+      const wasUnread = !!message?.unread;
+      const result = originalOpenMail.apply(this, arguments);
+      if (wasUnread && message?.provider === 'Gmail' && message.providerMessageId) {
+        holdOverlay(message);
+        callGmailAction(message, 'mark_read').catch(error => { releaseOverlay(message); message.unread = true; repaint(); flashMailActionError(error); });
+      }
+      return result;
     };
   }
 

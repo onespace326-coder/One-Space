@@ -92,7 +92,7 @@ check('Calendar has manual sync and visible status/loading/error feedback', () =
   assert.match(html, /Google sync failed/);
 });
 check('service worker caches V37 CSS and busts updated script cache', () => {
-  assert.match(sw, /onespace-v37-single-mailbox-1/);
+  assert.match(sw, /onespace-v(37-single-mailbox|40-realtime)-1/);
   assert.match(sw, /onespace-v37-single-mailbox\.css/);
   assert.match(sw, /onespace-supabase-data\.js\?v=37\.0/);
   assert.match(sw, /aries-intelligence\.js\?v=37\.0/);

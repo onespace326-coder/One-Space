@@ -13,7 +13,9 @@
   const read = () => { try { return { briefOn: true, briefEvery: 30, ...(JSON.parse(localStorage.getItem(KEY)) || {}) }; } catch (_) { return { briefOn: true, briefEvery: 30 }; } };
   const save = (v) => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (_) {} };
   const cfg = read();
-  const syncMs = () => { const v = Number(localStorage.getItem('onespaceSyncMs')); return Number.isFinite(v) && localStorage.getItem('onespaceSyncMs') !== null ? v : 30000; };
+  // Google pull interval. Must match onespace-supabase-data.js (default 2 min, 1 min floor); old saved
+  // values of 15 s / 30 s were silently forced to 5 min before, so they are mapped to 1 min now.
+  const syncMs = () => { let raw = null; try { raw = localStorage.getItem('onespaceSyncMs'); } catch (_) {} if (raw === null) return 120000; const v = Number(raw); if (!Number.isFinite(v) || v <= 0) return 0; return Math.max(60000, v); };
   const snap = () => { try { return window.getOneSpaceSnapshot?.() || { tasks: [], emails: [], events: [] }; } catch (_) { return { tasks: [], emails: [], events: [] }; } };
 
   /* ---------- 1. balanced columns ---------- */
@@ -51,11 +53,12 @@
     const rate = String(syncMs());
     bar.innerHTML = `
       <span class="live-dot" id="liveDot"></span><strong id="liveSyncText">${fmtAgo(lastSync)}</strong>
-      <label>Sync every
-        <select id="liveSyncRate" aria-label="Sync rate">
-          <option value="15000">15 sec</option><option value="30000">30 sec</option><option value="60000">1 min</option><option value="300000">5 min</option><option value="0">Off</option>
+      <label>Pull Google every
+        <select id="liveSyncRate" aria-label="Google pull interval">
+          <option value="60000">1 min</option><option value="120000">2 min</option><option value="300000">5 min</option><option value="900000">15 min</option><option value="0">Off</option>
         </select></label>
       <button type="button" id="liveSyncNow" class="live-btn">Sync now</button>
+      <span class="live-realtime" id="liveRealtimeState" aria-live="polite"></span>
       <span class="live-sep" aria-hidden="true"></span>
       <label class="live-check"><input type="checkbox" id="liveBriefOn"> Aries voice updates</label>
       <label>every
@@ -64,7 +67,7 @@
         </select></label>
       <button type="button" id="liveBriefNow" class="live-btn">Brief me now</button>`;
     welcome.after(bar);
-    $('liveSyncRate').value = ['15000', '30000', '60000', '300000', '0'].includes(rate) ? rate : '30000';
+    $('liveSyncRate').value = ['60000', '120000', '300000', '900000', '0'].includes(rate) ? rate : '120000';
     $('liveBriefOn').checked = !!cfg.briefOn;
     $('liveBriefEvery').value = String(cfg.briefEvery);
     $('liveSyncRate').addEventListener('change', (e) => {
@@ -81,8 +84,9 @@
   async function syncNow() {
     const btn = $('liveSyncNow'); if (btn) { btn.disabled = true; btn.textContent = 'Syncing…'; }
     try {
-      const sync = document.querySelector('[data-ceo-action="sync"]');
-      if (sync) sync.click(); else if (window.onespaceCloud?.syncGoogle) await window.onespaceCloud.syncGoogle({ mode: 'manual' });
+      // Await the real sync so "Synced just now" is only shown when it actually succeeded.
+      if (!window.onespaceCloud?.syncGoogle) throw new Error('sync module not loaded');
+      await window.onespaceCloud.syncGoogle({ mode: 'manual' });
       markSynced();
     } catch (e) { note('Sync failed: ' + (e.message || e)); }
     finally { if (btn) { btn.disabled = false; btn.textContent = 'Sync now'; } }
@@ -90,10 +94,18 @@
   function markSynced() { lastSync = new Date(); paintSync(); }
   function paintSync() {
     const t = $('liveSyncText'); if (t) t.textContent = syncMs() === 0 && !lastSync ? 'Automatic sync is off' : fmtAgo(lastSync);
-    $('liveDot')?.classList.toggle('stale', !!lastSync && Date.now() - lastSync.getTime() > Math.max(syncMs() * 3, 180000));
+    $('liveDot')?.classList.toggle('stale', !!lastSync && Date.now() - lastSync.getTime() > Math.max(syncMs() * 3, 360000));
   }
   window.addEventListener('onespace:google-auto-synced', () => { markSynced(); onFreshData(); });
-  window.addEventListener('onespace:data-loaded', () => { markSynced(); });
+  window.addEventListener('onespace:google-sync-complete', () => { markSynced(); });
+  // Realtime/poll reloads bring new rows too: let Aries announce them (it de-duplicates what it already said).
+  let baselineDone = false;
+  window.addEventListener('onespace:data-loaded', () => {
+    if (!lastSync) markSynced();
+    // First load of a session is the baseline: mail already waiting is not "new", so Aries must not read it all out.
+    if (!baselineDone) { baselineDone = true; try { remember(snap().emails.filter((m) => m.unread || m.is_read === false).map(mid)); } catch (_) {} return; }
+    onFreshData();
+  });
   setInterval(paintSync, 5000);
 
   /* ---------- 3. Aries executive briefings ---------- */

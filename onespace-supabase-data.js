@@ -64,10 +64,15 @@
       ignored:/^Ignored:\s*(?:true|yes|1)\s*$/mi.test(desc)
     };
   }
-  async function load() {
+  async function load(options={}) {
     const c=client();if(!c)return {configured:false};
     const user=await currentUser();
-    if(loadFlight&&loadFlight.userId===user.id)return loadFlight.promise;
+    if(loadFlight&&loadFlight.userId===user.id){
+      if(!options.fresh)return loadFlight.promise;
+      // A realtime event arrived after the running load started: that load may already hold stale rows.
+      // Wait for it, then run a new one instead of joining it.
+      while(loadFlight&&loadFlight.userId===user.id){try{await loadFlight.promise;}catch(_){}}
+    }
     const generation=++loadGeneration;
     const promise=(async()=>{
       const accountResult=await c.from('connected_accounts')
@@ -105,9 +110,11 @@
       const failed=tableResults.map((r,i)=>r.error?`${tableNames[i]}: ${r.error.message}`:null).filter(Boolean);
       if(failed.length){
         console.error('OneSpace Supabase data load:',failed);
-        clearWorkspaceState();
+        // A background refresh (realtime / 30 s re-check / auto-sync) must never wipe a screen that is
+        // already showing good data just because one request failed (network blip, expired token).
+        if(!options.background)clearWorkspaceState();
         const signature=failed.join(' | ');
-        if(signature!==lastLoadError){notify('Workspace data could not be loaded. Check the OneSpace Supabase schema and table permissions.');lastLoadError=signature;}
+        if(!options.background&&signature!==lastLoadError){notify('Workspace data could not be loaded. Check the OneSpace Supabase schema and table permissions.');lastLoadError=signature;}
         window.dispatchEvent(new CustomEvent('onespace:data-load-error',{detail:{userId:user.id,errors:failed}}));
         return {configured:true,errors:failed};
       }
@@ -123,6 +130,8 @@
       };
       const activeMailRows=data.email_messages.filter(m=>String(m.provider||'').toLowerCase()==='gmail'&&m.account_id&&connectedIds.has(String(m.account_id)));
       const mappedEmails=activeMailRows.map(m=>({id:m.id,accountId:String(m.account_id),providerMessageId:m.provider_message_id,threadId:m.thread_id,name:m.sender_name||m.sender_email||'Unknown sender',email:m.sender_email||'',to:(m.to_recipients||[]).map(x=>x.email).filter(Boolean).join(', '),cc:(m.cc_recipients||[]).map(x=>x.email).filter(Boolean).join(', '),subject:m.subject||'(no subject)',snippet:m.snippet||'',body:m.body_text||'',bodyHtml:m.body_html||'',time:safeTime(m.received_at),receivedAt:m.received_at,ts:Date.parse(m.received_at)||0,provider:'Gmail',initial:(m.sender_name||m.sender_email||'?').split(/[\s@]/).filter(Boolean).map(x=>x[0]).join('').slice(0,2).toUpperCase(),unread:!m.is_read,starred:m.is_starred,important:m.is_important,folder:m.folder,archived:m.folder==='archive',trashed:m.folder==='trash',outbound:m.folder==='sent',category:m.category,attachments:m.metadata?.attachments||[],messageHeaders:m.metadata?.headers||{}}));
+      const overlay=window.__onespaceMailOverlay||{};const nowMs=Date.now();
+      mappedEmails.forEach(m=>{const o=overlay[m.id];if(!o)return;if(o.until<nowMs){delete overlay[m.id];return;}Object.assign(m,o.fields);});
       if(Array.isArray(emails))emails.splice(0,emails.length,...mappedEmails);
       const activeEvents=data.calendar_events.filter(e=>!e.is_cancelled&&(String(e.provider||'').toLowerCase()==='onespace'||(String(e.provider||'').toLowerCase()==='google'&&e.account_id&&connectedIds.has(String(e.account_id)))));
       if(Array.isArray(events))events.splice(0,events.length,...activeEvents.map(e=>({id:e.id,accountId:e.account_id||null,title:e.title,date:safeDate(e.starts_at),dateISO:safeDateKey(e.starts_at),startsAtISO:e.starts_at,endsAtISO:e.ends_at,time:e.all_day?'All day':safeTime(e.starts_at),end:e.all_day?'All day':safeTime(e.ends_at),allDay:!!e.all_day,provider:e.provider==='google'?'Google Calendar':'OneSpace',durationMin:e.all_day?0:Math.max(0,(new Date(e.ends_at)-new Date(e.starts_at))/60000),location:e.location||'',agenda:e.description||'',attendees:Array.isArray(e.attendees)?e.attendees.map(a=>a.email||a.name||'').filter(Boolean).join(', '):''})));
@@ -180,7 +189,7 @@
     try{return await promise;}finally{if(loadFlight?.promise===promise)loadFlight=null;}
   }
   async function saveDailyNote(noteDate,content){const c=client();const user=await currentUser();const {error}=await c.from('daily_notes').upsert({user_id:user.id,note_date:noteDate,content},{onConflict:'user_id,note_date'});if(error)throw error;return true;}
-  async function saveTask(task){const c=client();const user=await currentUser();let dueAt=task.dueAt||null;if(!dueAt){const label=String(task.due||'').toLowerCase();if(label.startsWith('today')){const d=new Date();d.setHours(23,59,0,0);dueAt=d.toISOString();}else if(label.startsWith('tomorrow')){const d=new Date();d.setDate(d.getDate()+1);d.setHours(23,59,0,0);dueAt=d.toISOString();}else if(/^\\d{4}-\\d{2}-\\d{2}$/.test(label)){const [year,month,day]=label.split('-').map(Number);const d=new Date(year,month-1,day,23,59,0,0);if(!Number.isNaN(d.getTime()))dueAt=d.toISOString();}}let description=String(task.description||'');const upsertMeta=(key,value)=>{if(!value)return;const re=new RegExp('^'+key+':\\s*[^\\r\\n]*','mi');if(re.test(description))description=description.replace(re,key+': '+String(value));else description=(description?description+'\n':'')+key+': '+String(value);};if(task.sourceMailId){upsertMeta('Source',task.sourceMailId);upsertMeta('Account',task.sourceMailAccountId||task.accountId);}if(task.ignored===true)upsertMeta('Ignored','true');else if(task.ignored===false)description=description.replace(/^Ignored:\s*(?:true|yes|1)\s*$/gmi,'').trim();const row={user_id:user.id,title:task.title,description:description||null,source:task.sourceMailId?(task.source||'aries-mail'):(task.source||'onespace'),source_mail_id:task.sourceMailId?String(task.sourceMailId):null,due_at:dueAt,priority:String(task.priority||'normal').toLowerCase(),status:task.done?'completed':'open'};const isDbId=typeof task.id==='string'&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(task.id);const q=isDbId?c.from('tasks').update(row).eq('id',task.id).eq('user_id',user.id).select('id').single():c.from('tasks').insert(row).select('id').single();const {data,error}=await q;if(error)throw error;return data.id;}
+  async function saveTask(task){const c=client();const user=await currentUser();let dueAt=task.dueAt||null;if(!dueAt){const label=String(task.due||'').toLowerCase();if(label.startsWith('today')){const d=new Date();d.setHours(23,59,0,0);dueAt=d.toISOString();}else if(label.startsWith('tomorrow')){const d=new Date();d.setDate(d.getDate()+1);d.setHours(23,59,0,0);dueAt=d.toISOString();}else if(/^\d{4}-\d{2}-\d{2}$/.test(label)){const [year,month,day]=label.split('-').map(Number);const d=new Date(year,month-1,day,23,59,0,0);if(!Number.isNaN(d.getTime()))dueAt=d.toISOString();}}let description=String(task.description||'');const upsertMeta=(key,value)=>{if(!value)return;const re=new RegExp('^'+key+':\\s*[^\\r\\n]*','mi');if(re.test(description))description=description.replace(re,key+': '+String(value));else description=(description?description+'\n':'')+key+': '+String(value);};if(task.sourceMailId){upsertMeta('Source',task.sourceMailId);upsertMeta('Account',task.sourceMailAccountId||task.accountId);}if(task.ignored===true)upsertMeta('Ignored','true');else if(task.ignored===false)description=description.replace(/^Ignored:\s*(?:true|yes|1)\s*$/gmi,'').trim();const row={user_id:user.id,title:task.title,description:description||null,source:task.sourceMailId?(task.source||'aries-mail'):(task.source||'onespace'),source_mail_id:task.sourceMailId?String(task.sourceMailId):null,due_at:dueAt,priority:String(task.priority||'normal').toLowerCase(),status:task.done?'completed':'open'};const isDbId=typeof task.id==='string'&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(task.id);const q=isDbId?c.from('tasks').update(row).eq('id',task.id).eq('user_id',user.id).select('id').single():c.from('tasks').insert(row).select('id').single();const {data,error}=await q;if(error)throw error;return data.id;}
   async function removeTask(id){const c=client();const user=await currentUser();const {error}=await c.from('tasks').delete().eq('id',id).eq('user_id',user.id);if(error)throw error;return true;}
   async function saveEvent(event){const c=client();const user=await currentUser();const row={user_id:user.id,title:event.title,description:event.description||event.agenda||null,location:event.location||null,starts_at:event.starts_at||event.startsAt,ends_at:event.ends_at||event.endsAt,provider:'onespace'};const {data,error}=await c.from('calendar_events').insert(row).select('id').single();if(error)throw error;return data.id;}
   async function updateEvent(id,patch){const c=client();const user=await currentUser();const row={};if(patch.starts_at)row.starts_at=patch.starts_at;if(patch.ends_at)row.ends_at=patch.ends_at;if(patch.title)row.title=String(patch.title).slice(0,240);const {data,error}=await c.from('calendar_events').update(row).eq('id',id).eq('user_id',user.id).eq('provider','onespace').select('id').single();if(error)throw error;return data.id;}
@@ -244,7 +253,7 @@
       });
       const result=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(result.error||`Sync failed (${response.status})`);
-      await load();
+      await load({background:request.mode==='poll'});
       const counts=result.counts||{};
       const output={ok:true,accountsSynced:1,accountsAttempted:1,accountEmail:primary.email||'',counts:{emails:Number(counts.emails)||0,events:Number(counts.events)||0,driveFiles:Number(counts.driveFiles)||0},results:[{accountId:primary.id,email:primary.email||'',...result}],errors:[]};
       window.dispatchEvent(new CustomEvent('onespace:google-sync-complete',{detail:output}));
@@ -269,7 +278,7 @@
   let googleAutoSyncTimer=null,googleAutoSyncBusy=false,googleAutoSyncError='',lastGooglePollAt=0;
   async function pollGoogleInBackground(){
     if(googleAutoSyncBusy||document.hidden||navigator.onLine===false||!client())return;
-    if(Date.now()-lastGooglePollAt<240000)return;
+    if(Date.now()-lastGooglePollAt<45000)return;
     googleAutoSyncBusy=true;lastGooglePollAt=Date.now();
     try{
       const result=await syncGoogle({mode:'poll'});
@@ -289,10 +298,13 @@
     googleAutoSyncTimer=null;
     const st=document.getElementById('googleAutoSyncState');
     let raw=null;try{raw=localStorage.getItem('onespaceSyncMs');}catch(_){/* storage may be blocked */}
-    const parsed=raw===null?300000:Number(raw);
-    const requestedMs=Number.isFinite(parsed)?Math.max(0,Math.min(3600000,parsed)):300000;
-    const ms=requestedMs>0?Math.max(300000,requestedMs):0;
-    if(st)st.textContent=ms>0?`Automatic sync checks every ${Math.round(ms/60000)} min`:'Automatic sync is off';
+    const parsed=raw===null?120000:Number(raw);
+    const requestedMs=Number.isFinite(parsed)?Math.max(0,Math.min(3600000,parsed)):120000;
+    // Google is polled no faster than once a minute (API quota). Changes already stored in the
+    // database reach the screen instantly through the V40 realtime layer, independent of this timer.
+    const ms=requestedMs>0?Math.max(60000,requestedMs):0;
+    window.onespaceGoogleSyncMs=ms;
+    if(st)st.textContent=ms>0?`Google pull every ${Math.round(ms/60000)} min · database changes arrive instantly`:'Google pull is off · database changes still arrive instantly';
     if(ms>0)googleAutoSyncTimer=setInterval(pollGoogleInBackground,ms);
   }
   window.onespaceRestartAutoSync=startGoogleAutoSync;

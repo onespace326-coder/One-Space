@@ -96,8 +96,8 @@ check('Aries answers "who do I need to reply to" even with conversational AI off
   assert.match(intel, /taskIntent=isExplicitTaskCommand\(message\)\|\|isReminderIntent\(message\)\|\|isOwedReplyIntent/);
 });
 check('assets are linked and the service worker cache is V39', () => {
-  assert.match(html, /onespace-v39-overview\.css\?v=39\.0/);
-  assert.match(sw, /onespace-v39-overview-command-1/);
+  assert.match(html, /onespace-v39-overview\.css\?v=(39|40)\.0/);
+  assert.match(sw, /onespace-v(39-overview-command|40-realtime)-1/);
   assert.match(sw, /onespace-v39-overview\.css/);
 });
 check('inline scripts and external scripts parse', () => {

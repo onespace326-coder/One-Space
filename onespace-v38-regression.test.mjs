@@ -92,9 +92,9 @@ check('Calendar has manual sync and visible status/loading/error feedback', () =
   assert.match(html, /Google sync failed/);
 });
 check('service worker caches V38 assets and busts updated script cache', () => {
-  assert.match(sw, /onespace-v39-overview-command-1/);
+  assert.match(sw, /onespace-v(39-overview-command|40-realtime)-1/);
   assert.match(sw, /onespace-v37-single-mailbox\.css/);
-  assert.match(sw, /onespace-supabase-data\.js\?v=38\.0/);
+  assert.match(sw, /onespace-supabase-data\.js\?v=(38|40)\.0/);
   assert.match(sw, /aries-intelligence\.js\?v=39\.0/);
 });
 check('overview layout no longer waits for the removed mail-categories panel', () => {
@@ -114,7 +114,7 @@ check('task history supports created-by source, completion and ignore states', (
   assert.match(data, /upsertMeta\('Ignored','true'\)/);
 });
 check('date-picker task deadlines persist to Supabase as end-of-day timestamps', () => {
-  assert.match(data, /else if\(\/\^\\\\d\{4\}-\\\\d\{2\}-\\\\d\{2\}\$\/\.test\(label\)\)/);
+  assert.match(data, /else if\(\/\^\\d\{4\}-\\d\{2\}-\\d\{2\}\$\/\.test\(label\)\)/);
   assert.match(data, /new Date\(year,month-1,day,23,59,0,0\)/);
 });
 check('upcoming task calendar can create a task for the selected date', () => {
