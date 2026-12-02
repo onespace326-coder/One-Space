@@ -92,10 +92,10 @@ check('Calendar has manual sync and visible status/loading/error feedback', () =
   assert.match(html, /Google sync failed/);
 });
 check('service worker caches V38 assets and busts updated script cache', () => {
-  assert.match(sw, /onespace-v38-task-mail-followup-1/);
+  assert.match(sw, /onespace-v39-overview-command-1/);
   assert.match(sw, /onespace-v37-single-mailbox\.css/);
   assert.match(sw, /onespace-supabase-data\.js\?v=38\.0/);
-  assert.match(sw, /aries-intelligence\.js\?v=38\.0/);
+  assert.match(sw, /aries-intelligence\.js\?v=39\.0/);
 });
 check('overview layout no longer waits for the removed mail-categories panel', () => {
   const live = read('onespace-v20-live.js');
@@ -127,7 +127,7 @@ check('Executive Command shows received mail with reply and ignore controls', ()
   assert.match(executive, /ceoReceivedMailList/);
   assert.match(executive, /window\.replyToMail/);
   assert.match(executive, /ignoreExecutiveMail/);
-  assert.match(executive, /hasReply\(m, data\.emails/);
+  assert.match(executive, /hasReply\(m, rows\)/);
   assert.match(executive, /onespaceExecIgnoredMail/);
 });
 check('Executive tasks keep completed history until explicit ignore', () => {

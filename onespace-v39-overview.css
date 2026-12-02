@@ -1,0 +1,141 @@
+/* ONESPACE V39 — Overview rebuild
+ * Loads last. One compact Executive Command Center, no radar, no dead space.
+ * Order: header -> command center (tasks | people mail) -> KPIs -> [attention | next event + notes] -> planner -> log
+ */
+:root{--os-gap:12px;--v39-ok:#1f9d6b;--v39-ok-ink:#ffffff;--v39-stop:#c8454d;--v39-stop-soft:rgba(200,69,77,.10)}
+body.dark{--v39-ok:#2fbf86;--v39-ok-ink:#06251a;--v39-stop:#ff7077;--v39-stop-soft:rgba(255,112,119,.12)}
+
+/* ---------- page rhythm: single tight gap, nothing stretches into blank space ---------- */
+body #overview.page.active{gap:var(--os-gap)!important;align-content:start;grid-auto-rows:min-content}
+body #overview>.welcome{display:none!important}               /* date moved into the command center header */
+body #overview #liveBar{padding:7px 12px!important}
+body #overview>.stats{gap:var(--os-gap)!important}
+body #overview>.stats .stat{padding:13px 16px!important;min-height:0!important}
+body #overview>.stats .stat h2{margin:4px 0 2px!important}
+
+/* ---------- Executive Command Center ---------- */
+body #overview #ceoCommandDeck{display:flex!important;flex-direction:column;grid-template-columns:none!important;margin:0!important;border-radius:20px;overflow:hidden}
+.ceo-deck-head{display:flex;align-items:center;justify-content:space-between;gap:14px 24px;flex-wrap:wrap;padding:16px 20px 14px;border-bottom:1px solid var(--line)}
+.ceo-deck-id{min-width:0;flex:1 1 360px;display:grid;gap:5px}
+.ceo-deck-id .ceo-deck-topline{gap:8px}
+.ceo-deck-id h2{margin:2px 0 0;font-size:clamp(22px,2.4vw,30px);line-height:1.1;letter-spacing:-.045em;color:var(--ink);font-weight:850}
+.ceo-deck-id p{margin:0;font-size:12px;line-height:1.55;color:var(--soft-ink);max-width:640px}
+.ceo-deck-head .ceo-deck-actions{flex:0 1 auto;justify-content:flex-end}
+.ceo-deck-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:stretch}
+.ceo-deck-body>section{grid-column:auto!important;min-width:0;padding:14px 18px 16px;display:flex;flex-direction:column;gap:10px}
+.ceo-deck-body>section+section{border-left:1px solid var(--line)}
+body #overview .ceo-task-control-panel,body #overview .ceo-received-mail-panel{margin:0;border-top:0;background:transparent}
+.ceo-pane-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ceo-pane-head>div:first-child{display:grid;gap:2px;min-width:0}
+.ceo-pane-kicker{font-size:10px;font-weight:900;letter-spacing:.15em;color:var(--accent)}
+.ceo-pane-head strong{font-size:15px;letter-spacing:-.02em;color:var(--ink)}
+.ceo-count-pill{font-size:10px;font-weight:900;letter-spacing:.08em;padding:5px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));white-space:nowrap}
+.ceo-empty{display:flex;align-items:center;justify-content:center;text-align:center;min-height:88px;padding:14px;border:1px dashed var(--line);border-radius:12px;color:var(--muted);font-size:11.5px;line-height:1.55}
+.ceo-task-control-list,.ceo-received-mail-list{display:grid;gap:7px;align-content:start;max-height:330px;overflow:auto;padding:0;scrollbar-width:thin;flex:1 1 auto}
+.ceo-task-control-row{padding:9px 10px;border-radius:12px}
+
+/* task buttons: Completed = green, Ignore = red */
+.ceo-task-control-actions button,.ceo-received-mail-actions button{border-radius:9px;font-size:10.5px;font-weight:850;padding:6px 11px;cursor:pointer;transition:transform .15s,filter .15s,background .15s}
+.ceo-task-control-actions button:hover,.ceo-received-mail-actions button:hover{transform:translateY(-1px);filter:brightness(1.06)}
+.ceo-task-control-actions .ceo-task-complete{background:var(--v39-ok)!important;border:1px solid var(--v39-ok)!important;color:var(--v39-ok-ink)!important}
+.ceo-task-control-actions .ceo-task-ignore,.ceo-received-mail-actions .ceo-mail-ignore{background:var(--v39-stop-soft)!important;border:1px solid color-mix(in srgb,var(--v39-stop) 55%,transparent)!important;color:var(--v39-stop)!important}
+.ceo-task-control-actions .ceo-task-ignore:hover,.ceo-received-mail-actions .ceo-mail-ignore:hover{background:var(--v39-stop)!important;color:#fff!important}
+.ceo-completed-label{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:850;color:var(--v39-ok);background:color-mix(in srgb,var(--v39-ok) 14%,transparent);border-radius:9px;padding:5px 10px}
+.ceo-completed-label:before{content:"✓"}
+.ceo-task-check.is-done{background:var(--v39-ok);color:var(--v39-ok-ink)}
+.ceo-task-control-row:has(.is-done) .ceo-task-control-copy strong{text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--v39-ok) 70%,transparent);opacity:.72}
+
+/* received mail from real people */
+.ceo-received-mail-row{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px;border-radius:12px;animation:v39In .35s ease both}
+.ceo-mail-avatar{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:850;background:var(--accent);color:#fff}
+.ceo-received-mail-copy strong{display:flex;gap:8px;align-items:baseline;justify-content:space-between;font-size:12px}
+.ceo-received-mail-copy strong em{font-style:normal;font-weight:650;font-size:10px;color:var(--muted);white-space:nowrap}
+.ceo-received-mail-copy small{font-size:11.5px;font-weight:750;color:var(--ink);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ceo-received-mail-copy span{display:block;font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ceo-received-mail-actions{display:flex;gap:6px;flex-wrap:nowrap}
+.ceo-received-mail-actions .ceo-mail-reply{background:var(--accent)!important;border:1px solid var(--accent)!important;color:#fff!important}
+.ceo-received-mail-actions .ceo-mail-open{background:var(--surface);border:1px solid var(--line);color:var(--soft-ink)}
+.ceo-tracking-chip{margin-top:auto;border:1px solid color-mix(in srgb,#d39337 45%,var(--line));background:color-mix(in srgb,#d39337 11%,transparent);color:var(--soft-ink);border-radius:10px;padding:8px 11px;font-size:11px;font-weight:700;text-align:left;cursor:pointer;line-height:1.45}
+.ceo-tracking-chip[hidden]{display:none}
+.ceo-deck-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0;padding:9px 20px;border-top:1px solid var(--line);font-size:10px;letter-spacing:.06em;color:var(--muted);background:color-mix(in srgb,var(--surface) 55%,transparent)}
+.ceo-deck-foot .ceo-mail-policy{margin:0;font-size:10px;letter-spacing:0;flex:1 1 280px;text-align:center}
+.ceo-deck-foot>span:first-child{display:inline-flex;align-items:center;gap:7px;font-weight:900}
+@keyframes v39In{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* ---------- main grid: attention (tall) | next event + notes, no empty cell ---------- */
+body #overview .layout{display:grid!important;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr)!important;gap:var(--os-gap)!important;align-items:stretch!important}
+body #overview .layout>.leftcol,body #overview .layout>.rightcol{display:contents!important}
+body #overview .layout .priority-mail-panel{grid-column:1!important;grid-row:1 / span 2!important}
+body #overview .layout .up-wrap{grid-column:2!important;grid-row:1!important}
+body #overview .layout #dailyNotesPanel{grid-column:2!important;grid-row:2!important}
+body #overview .layout .panel{padding-bottom:14px}
+body #overview .priority-mail-panel .priority-email-content{padding:0 18px;min-height:0;flex:1 1 auto;display:flex;flex-direction:column}
+.attn-count{display:inline-grid;place-items:center;min-width:24px;height:22px;padding:0 7px;margin-left:8px;border-radius:999px;font:850 12px var(--font-ui,inherit);vertical-align:middle;background:var(--accent-soft);color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line))}
+.attn-count[data-level="some"]{background:color-mix(in srgb,#d39337 18%,transparent);color:#b57a1c;border-color:color-mix(in srgb,#d39337 55%,transparent)}
+.attn-count[data-level="high"]{background:var(--v39-stop);color:#fff;border-color:var(--v39-stop)}
+.attn-count.is-bumped{animation:v39Bump .7s ease}
+@keyframes v39Bump{0%{transform:scale(1)}35%{transform:scale(1.5);box-shadow:0 0 0 6px color-mix(in srgb,var(--accent) 22%,transparent)}100%{transform:scale(1)}}
+.attn-list{list-style:none;margin:0;padding:0;display:grid;gap:0;align-content:start}
+.attn-item{display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:11px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line);animation:v39In .35s ease both}
+.attn-item:last-child{border-bottom:0}
+.attn-item .priority-email-avatar{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:850}
+.attn-copy{min-width:0;display:grid;gap:2px}
+.attn-top{display:flex;gap:8px;justify-content:space-between;align-items:baseline}
+.attn-top b{font-size:12.5px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.attn-top em{font-style:normal;font-size:10.5px;color:var(--muted);white-space:nowrap}
+.attn-subject{font-size:12px;font-weight:750;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.attn-copy small{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.attn-actions{display:flex;gap:6px}
+.attn-actions button{border:1px solid var(--line);background:var(--surface);color:var(--soft-ink);border-radius:9px;font-size:10.5px;font-weight:800;padding:6px 10px;cursor:pointer}
+.attn-actions .open-important{background:var(--accent);border-color:var(--accent);color:#fff}
+.attn-more{margin:4px 0 0;border:0;background:transparent;color:var(--accent);font-size:11.5px;font-weight:800;padding:8px 0;cursor:pointer;text-align:left}
+.attn-clear{flex:1;display:grid;place-content:center;gap:5px;text-align:center;padding:26px 14px;color:var(--muted);font-size:12px}
+.attn-clear b{font-size:15px;color:var(--ink)}
+
+/* cards fill their cell instead of leaving blank bands */
+body #overview .up-wrap #upcomingBig{flex:1 1 auto;min-height:0}
+body #overview #dailyNotesPanel{min-height:0}
+body #overview #dailyNotesPanel #dailyNoteText{min-height:96px}
+body #overview .priority-email-footer{margin-top:auto}
+
+/* planner + log: shorter day cells, day panel fills its height instead of leaving a hole */
+body #overview .aries-task-day-cell{min-height:62px!important}
+body #overview .aries-task-day-panel{display:flex;flex-direction:column;gap:10px;align-self:start}
+body #overview .aries-task-day-list{flex:0 1 auto;display:flex;flex-direction:column;justify-content:flex-start;min-height:0}
+body #overview .aries-task-day-list>.empty-note,body #overview .aries-task-day-list>.aries-task-empty{flex:1 1 auto}
+body #overview .aries-task-day-footer{margin-top:0!important;padding-top:10px;border-top:1px solid var(--line)}
+
+body #overview .aries-task-calendar-panel,body #overview .aries-activity-panel{padding-bottom:14px}
+body #overview .aries-activity-list .empty-note{min-height:56px}
+
+/* ---------- responsive ---------- */
+@media(max-width:1040px){
+  body #overview .layout{grid-template-columns:minmax(0,1fr)!important}
+  body #overview .layout .priority-mail-panel{grid-column:1!important;grid-row:1!important}
+  body #overview .layout .up-wrap{grid-column:1!important;grid-row:2!important}
+  body #overview .layout #dailyNotesPanel{grid-column:1!important;grid-row:3!important}
+}
+@media(max-width:860px){
+  .ceo-deck-body{grid-template-columns:minmax(0,1fr)}
+  .ceo-deck-body>section+section{border-left:0;border-top:1px solid var(--line)}
+  .ceo-deck-head .ceo-deck-actions{justify-content:flex-start;width:100%}
+}
+@media(max-width:560px){
+  .ceo-deck-head{padding:14px 14px 12px}.ceo-deck-body>section{padding:12px 14px 14px}
+  .ceo-deck-actions button{flex:1 1 calc(50% - 7px);justify-content:center}
+  .ceo-received-mail-row{grid-template-columns:34px minmax(0,1fr)}
+  .ceo-received-mail-actions{grid-column:1 / -1;justify-content:flex-start}
+  .attn-item{grid-template-columns:38px minmax(0,1fr)}
+  .attn-actions{grid-column:1 / -1}
+  .ceo-deck-foot{padding:9px 14px}.ceo-deck-foot .ceo-mail-policy{text-align:left}
+}
+
+/* ---------- phones / narrow windows: the app shell must collapse to ONE column ----------
+ * Earlier builds forced ".app.is-authenticated{display:grid!important}", which beat the mobile
+ * ".app{display:block!important}" rule and squeezed every page into a ~200px strip with a huge
+ * empty area beside it. Same specificity + later in the cascade = the intended single column. */
+@media(max-width:760px){
+  body .app.is-authenticated{display:block!important;grid-template-columns:none!important}
+  body .app.is-authenticated>.main,body .app.is-authenticated .content{width:100%;max-width:100%;min-width:0}
+  body #overview .layout{grid-template-columns:minmax(0,1fr)!important}
+}

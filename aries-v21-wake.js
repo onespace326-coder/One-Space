@@ -55,7 +55,11 @@
     return mailList().some(other => isSentMail(other) && mailThread(other) === thread &&
       (!m.accountId || !other.accountId || String(m.accountId) === String(other.accountId)));
   };
-  const isHumanSender = m => !/(no[-_.]?reply|do[-_.]?not[-_.]?reply|mailer-daemon|postmaster|newsletter|notifications?|automated)/i.test(`${m?.email||''} ${m?.name||''}`);
+  const legacyHuman = m => !/(no[-_.]?reply|do[-_.]?not[-_.]?reply|mailer-daemon|postmaster|newsletter|notifications?|automated)/i.test(`${m?.email||''} ${m?.name||''}`);
+  const isHumanSender = m => typeof window.isRealPersonMail === 'function' ? window.isRealPersonMail(m) : legacyHuman(m);
+  const isUnseenMail = m => !!(m?.unread || m?.is_read === false);
+  const OWED_WINDOW = 21 * 24 * 3600 * 1000, OWED_MIN_AGE = 30 * 60 * 1000;
+  const owedBucket = (m) => Math.floor(Date.now() / (isUnseenMail(m) ? 4 : 2) / 3600e3);   // unseen: every 4h, seen but unreplied: every 2h
   const receivedTime = m => Date.parse(m?.receivedAt || m?.received_at || m?.date || '') || Number(m?.ts) || 0;
   const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
 
@@ -71,10 +75,10 @@
       if (['sent','trash','spam','drafts','draft','archive'].includes(String(m.folder||'inbox').toLowerCase())) continue;
       const key = mid(m);
       if (window.isExecutiveMailIgnored?.(key)) continue;
-      const received = receivedTime(m);
-      if (received && now - received >= 24 * 60 * 60 * 1000 && !SENSITIVE.test(`${m.subject||''} ${m.snippet||''}`)) {
-        out.push({ key: `mail-followup:${key}:${localDay()}`, kind: 'mail-followup', m });
-      }
+      const received = receivedTime(m), age = received ? now - received : 0;
+      if (!received || age < OWED_MIN_AGE || age > OWED_WINDOW || SENSITIVE.test(`${m.subject||''} ${m.snippet||''}`)) continue;
+      // A real person is waiting. Aries keeps reminding until you reply or press Ignore.
+      out.push({ key: `mail-followup:${key}:${owedBucket(m)}`, kind: 'mail-followup', m });
     }
     for (const e of eventList()) {
       const s = eventStart(e); if (!s) continue;
@@ -136,11 +140,18 @@
 
     const visibleMail = mail.filter(m => !SENSITIVE.test(`${m.subject || ''}`));
     if (visibleMail.length) {
-      const imp = visibleMail.filter(isImportant), lead = (imp[0] || visibleMail[0]);
-      const followupLead = visibleMail.find(m => m._ariesFollowup);
-      if (followupLead) parts.push(`I still haven't seen a reply to ${firstName(followupLead.name || followupLead.email)} about ${speechSafe(followupLead.subject, 65)}. Would you like to reply or ignore this follow-up?`);
-      else if (visibleMail.length === 1) parts.push(`New email from ${firstName(lead.name || lead.email)}: ${speechSafe(lead.subject, 70)}${isImportant(lead) ? ', and it looks important' : ''}. Would you like to reply or ignore it?`);
-      else parts.push(`${plural(visibleMail.length, 'new email')}${imp.length ? `, ${imp.length === 1 ? 'one looks' : `${imp.length} look`} important` : ''}. ${imp.length ? 'Most urgent' : 'Latest'} is from ${firstName(lead.name || lead.email)}: ${speechSafe(lead.subject, 60)}. Would you like to reply or ignore a follow-up?`);
+      const owedMail = visibleMail.filter(m => m._ariesFollowup).sort((a, b) => receivedTime(a) - receivedTime(b));
+      const freshMail = visibleMail.filter(m => !m._ariesFollowup);
+      if (freshMail.length) {
+        const imp = freshMail.filter(isImportant), lead = (imp[0] || freshMail[0]);
+        if (freshMail.length === 1) parts.push(`New email from ${firstName(lead.name || lead.email)}: ${speechSafe(lead.subject, 70)}${isImportant(lead) ? ', and it looks important' : ''}. Would you like to reply or ignore it?`);
+        else parts.push(`${plural(freshMail.length, 'new email')}${imp.length ? `, ${imp.length === 1 ? 'one looks' : `${imp.length} look`} important` : ''}. ${imp.length ? 'Most urgent' : 'Latest'} is from ${firstName(lead.name || lead.email)}: ${speechSafe(lead.subject, 60)}. Would you like to reply or ignore a follow-up?`);
+      }
+      if (owedMail.length) {
+        const first = owedMail[0], second = owedMail[1];
+        if (owedMail.length === 1) parts.push(`You still need to reply to ${firstName(first.name || first.email)} about ${speechSafe(first.subject, 65)}. Shall I open a reply, or ignore it?`);
+        else parts.push(`You still owe replies to ${owedMail.length} people. The oldest is ${firstName(first.name || first.email)} about ${speechSafe(first.subject, 55)}${second ? `, then ${firstName(second.name || second.email)}` : ''}. Shall I open a reply, or ignore it?`);
+      }
       if (!parts.some(p => /starts|due/.test(p)) ) open = { screen: 'mail', label: 'Open inbox' };
     }
     if (mail.length > visibleMail.length) parts.push('A verification message also arrived; I haven’t read it out.');
@@ -326,6 +337,18 @@
   if (typeof origRender === 'function' && !origRender.__ariesWake) {
     const wrapped = function () { const r = origRender.apply(this, arguments); soon('render', 600); return r; }; wrapped.__ariesWake = true; window.renderNotifications = wrapped;
   }
+
+  /* ---------- on demand: "who am I still waiting to reply to?" ---------- */
+  window.ariesRemindOwedReplies = (opts = {}) => {
+    const owed = (window.getOwedReplies?.() || { unseen: [], seenOwed: [] });
+    const rows = [...owed.unseen, ...owed.seenOwed].filter(m => !SENSITIVE.test(`${m.subject||''}`));
+    if (!rows.length) { const text = `${callName()}, you have no replies owed to real people right now.`; if (opts.force) deliver({ text, open: { screen: 'overview', label: 'Open' }, urgent: true, task: null, mail: null }); return text; }
+    const items = rows.map(m => ({ key: 'owed-now:' + mid(m), kind: 'mail-followup', m }));
+    const msg = compose(items); if (!msg) return '';
+    msg.urgent = true;
+    deliver(msg);
+    return msg.text;
+  };
 
   /* ---------- controls (live bar) ---------- */
   function mountControls() {

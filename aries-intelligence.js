@@ -374,6 +374,15 @@
       : '';
     return String(result.reply)+sourceLines;
   }
+  function isOwedReplyIntent(message){return /\b(who|which|anyone|anybody|any one|people|persons?|friends?)\b.{0,50}\b(reply|replied|respond|response|waiting|pending|owe|unanswered)\b|\b(pending|unanswered|owed|outstanding)\b.{0,20}\b(repl(y|ies)|emails?|mails?|messages?)\b|\b(remind|tell)\b.{0,20}\b(me)\b.{0,30}\b(repl(y|ies)|respond)\b|\bwho (do|did) i (still )?(need|have|owe)/i.test(String(message||''));}
+  function answerOwedReplies(){
+    const owed=window.getOwedReplies?.()||{unseen:[],seenOwed:[]};
+    const rows=[...owed.unseen,...owed.seenOwed];
+    if(!rows.length)return 'Boss, you do not owe a reply to any real person right now. I only count messages from people, not newsletters or automated mail.';
+    const nm=m=>String(m.name||m.email||'someone').split(/[<@]/)[0].replace(/["']/g,'').trim()||'someone';
+    const lines=rows.slice(0,5).map((m,i)=>`${i+1}. ${nm(m)} — ${String(m.subject||'no subject').slice(0,70)}${m.unread?' (not opened yet)':''}`);
+    return `Boss, ${rows.length} ${rows.length===1?'person is':'people are'} waiting for your reply:\n${lines.join('\n')}${rows.length>5?`\n…and ${rows.length-5} more.`:''}\nUse Reply on the Executive Command Center to open a draft, or Ignore to stop reminders. I will keep reminding you until you reply.`;
+  }
   function isScanMailIntent(message){return /\b(scan|check|review|analyse|analyze)\b.{0,50}\b(email|emails|mail|inbox)\b|\b(email|emails|mail|inbox)\b.{0,50}\b(scan|check|review|analyse|analyze|dekho|dekhen|batao|karo|kar do)\b|\b(scan|check|review)\b.{0,35}\b(meri|mere|mera)\b|\b(meri|mere|mera)\b.{0,25}\b(email|emails|mail|inbox)\b.{0,25}\b(scan|check|review|batao|dekho|karo)\b/i.test(message)||/(मेल|ईमेल|इनबॉक्स).{0,35}(स्कैन|जांच|जाँच|देख|चेक|पढ़)|(?:स्कैन|जांच|जाँच|देख|चेक|पढ़).{0,35}(मेल|ईमेल|इनबॉक्स)/i.test(message);}
   function isReadImportantMailIntent(message){return /\b(read|summari[sz]e|show|check|what are)\b.{0,45}\b(important|priority|unread)\b.{0,25}\b(mail|email|emails|inbox)\b|\b(read|show|summari[sz]e)\b.{0,25}\b(mail|email|emails)\b.{0,20}\b(important|unread)\b|\b(important|priority|unread|zaroori|jaruri|urgent)\b.{0,25}\b(mail|email|emails|inbox)\b.{0,25}\b(batao|dikhao|read|show)\b/i.test(message)||/(महत्वपूर्ण|जरूरी|ज़रूरी|अहम).{0,25}(मेल|ईमेल)|(?:मेल|ईमेल).{0,25}(महत्वपूर्ण|जरूरी|ज़रूरी|अहम)/i.test(message);}
   function isListenCue(message){return /^(listen|suno|sun|i am listening|can you hear me|are you there|aries[, ]*listen|सुनो|सुन रहे हो|सुन रही हो)[.! ]*$/i.test(message.trim());}
@@ -700,7 +709,7 @@
     const message=String(raw||'').trim();if(!message||busy)return;
     const enabled=typeof prefs!=='undefined'&&!!prefs.ariesAiEnabled;
     const pendingReminder=readPendingReminder();
-    const taskIntent=isExplicitTaskCommand(message)||isReminderIntent(message)|| (!!pendingReminder&&(isReminderDateTimeFollowUp(message)||isReminderTitleFollowUp(message,pendingReminder)));
+    const taskIntent=isExplicitTaskCommand(message)||isReminderIntent(message)||isOwedReplyIntent(message)|| (!!pendingReminder&&(isReminderDateTimeFollowUp(message)||isReminderTitleFollowUp(message,pendingReminder)));
     if(!enabled&&!taskIntent){const response=typeof window.assistantReply==='function'?window.assistantReply(message):'Turn on Aries conversations in Settings to use the assistant.';window.appendChat?.(message,'user');window.appendChat?.(response,'assistant');if(prefs?.autoSpeak)window.speakText?.(response);const input=$('assistantInput');if(input)input.value='';return;}
     if(typeof window.appendChat!=='function'){window.toast?.('Aries chat interface is unavailable.');return;}
     window.appendChat(message,'user');history.push({role:'user',content:message});history=history.slice(-24);saveHistory();const input=$('assistantInput');if(input)input.value='';showBusy(true);const voice=$('voiceState');if(voice)voice.textContent='Aries is thinking…';
@@ -709,6 +718,7 @@
       const reminderResult=await handleConversationalReminder(message);
       if(reminderResult) reply=reminderResult.reply;
       else if(isListenCue(message)) reply=(prefs?.voiceLanguage==='hi-IN'?'Haan, main sun raha hoon. Aap aaraam se Hindi ya Hinglish mein bataiye—आज क्या हुआ, किस चीज़ में मदद चाहिए, या क्या याद रखना है?':'I’m here and listening. Tell me what happened, what you need, or what you want me to remember. Speak naturally; you do not need to use special commands.');
+      else if(isOwedReplyIntent(message)){ reply=answerOwedReplies(); }
       else if(isScanMailIntent(message)){
         const result=await window.scanAriesInboxWithAI?.({silent:true,manual:true});
         if(!result)throw new Error($('ariesAiScanStatus')?.textContent||'The email scan did not complete. Check the scan status in Tasks.');

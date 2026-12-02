@@ -44,11 +44,70 @@
       (!mail.accountId || !other.accountId || String(mail.accountId) === String(other.accountId)) &&
       (!mailTime(mail) || !mailTime(other) || mailTime(other) >= mailTime(mail)));
   }
-  function isPersonMail(mail) {
-    const address = String(mail?.email || mail?.sender_email || '').toLowerCase();
-    const label = String(mail?.name || mail?.sender_name || '').toLowerCase();
-    return !/(no[-_.]?reply|do[-_.]?not[-_.]?reply|mailer-daemon|postmaster|notifications?|newsletter|automated|alerts?@)/i.test(address+' '+label);
+  /* ---- Real-person detector: friends, colleagues, clients -- never bots, newsletters or notifications ---- */
+  const ROLE_LOCAL = /^(no[-_.]?reply|do[-_.]?not[-_.]?reply|donotreply|noreply|mailer([-_.]?daemon)?|postmaster|bounces?|notifications?|notify|alerts?|support|help|helpdesk|billing|invoices?|receipts?|payments?|finance|accounts?|sales|marketing|news|newsletters?|updates?|offers?|promo(tion)?s?|deals?|info|contact|hello|hi|office|team|admin|administrator|security|service|services|customer|care|orders?|shipping|delivery|careers?|jobs?|hr|people|press|media|community|digest|webmaster|enquir(y|ies)|feedback|reply|mail|email|messages?|system|bot|automated|auto|booking|reservations?|tickets?|events?|welcome|subscriptions?|member(s|ship)?|rewards?|store|shop|learn|academy|training)([+._-].*)?$/i;
+  const ROLE_NAME = /\b(no.?reply|notifications?|alerts?|support|help ?desk|billing|invoice|customer (care|service)|security|newsletter|marketing|team|automated|noreply|updates?|digest|community|rewards?|admin|careers|recruitment|orders?|shipping|delivery|bank|insurance|webinar|subscription)\b/i;
+  const ORG_NAME = /\b(inc|ltd|llc|llp|pvt|private limited|limited|corp|corporation|technologies|solutions|services|systems|group|bank|india|official|app)\b\.?$/i;
+  const BULK_DOMAIN = /(^|\.)(amazonses\.com|sendgrid\.(net|com)|mailchimp\.com|mcsv\.net|mcdlv\.net|mailgun\.(org|net)|constantcontact\.com|hubspot(email)?\.com|marketo\.(com|net)|klaviyo\.com|sparkpostmail\.com|mandrillapp\.com|substack\.com|beehiiv\.com|convertkit(-mail)?\.com|campaign-archive\.com|rsgsv\.net|salesforce\.com|exacttarget\.com|facebookmail\.com|linkedin\.com|twitter\.com|x\.com|instagram\.com|youtube\.com|pinterest\.com|quora\.com|medium\.com|github\.com|gitlab\.com|slack\.com|zoom\.us|notion\.so|canva\.com|figma\.com|dropbox\.com|paypal\.com|stripe\.com|razorpay\.com|paytm\.com|phonepe\.com|swiggy\.in|zomato\.com|flipkart\.com|amazon\.(com|in)|uber\.com|olacabs\.com|airbnb\.com|booking\.com|makemytrip\.com|irctc\.co\.in|accounts\.google\.com|google\.com|apple\.com|microsoft\.com|microsoftonline\.com|naukri\.com|indeed\.com|glassdoor\.com|coursera\.org|udemy\.com)$/i;
+  const BULK_SUBDOMAIN = /^(mail|email|e|em|news|newsletter|info|updates?|notify|notifications?|bounce|bounces|send|mg|mta|smtp|marketing|promo|offers?|campaign|m|click|go|link|t|r)\./i;
+  const BULK_CATEGORY = /(promo|social|update|forum|purchase|spam|CATEGORY_)/i;
+  const AUTO_SUBJECT = /\b(otp|one[- ]time (password|passcode|code)|verification code|security code|login code|password reset|reset your password|your (order|receipt|invoice|statement|bill)|order (confirm|shipped|delivered)|unsubscribe|newsletter|webinar|% off|sale ends|limited[- ]time offer)\b/i;
+  const publicMail = /(^|\.)(gmail|googlemail|outlook|hotmail|live|yahoo|ymail|rediffmail|icloud|me|proton|protonmail|aol|zoho)\.[a-z.]+$/i;
+  const headerValue = (mail, wanted) => {
+    const h = mail?.messageHeaders || mail?.headers || {};
+    if (Array.isArray(h)) { const hit = h.find(x => String(x?.name||'').toLowerCase() === wanted); return hit ? String(hit.value ?? '') : ''; }
+    const key = Object.keys(h).find(k => k.toLowerCase() === wanted);
+    return key ? String(h[key] ?? '') : '';
+  };
+  const hasHeader = (mail, wanted) => !!headerValue(mail, wanted);
+  const sentToSet = (rows) => {
+    const set = new Set();
+    (rows || []).forEach(m => { if (isSentMail(m)) String(m.to || '').toLowerCase().split(/[,;]/).forEach(a => { const e = a.replace(/.*<|>.*/g, '').trim(); if (e) set.add(e); }); });
+    return set;
+  };
+  function isRealPerson(mail, rows) {
+    if (!mail || isOutgoingMail(mail)) return false;
+    const address = String(mail.email || mail.sender_email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return false;
+    const [local, domain] = address.split('@');
+    const name = String(mail.name || mail.sender_name || '').replace(/["']/g, '').trim();
+    const cleanName = name.toLowerCase() === address ? '' : name;
+    // 1. Bulk / automated signals always win, even over "known contact".
+    if (hasHeader(mail, 'list-unsubscribe') || hasHeader(mail, 'list-id') || /\b(bulk|list|junk)\b/i.test(headerValue(mail, 'precedence'))) return false;
+    const auto = headerValue(mail, 'auto-submitted'); if (auto && !/^no$/i.test(auto.trim())) return false;
+    if (hasHeader(mail, 'x-auto-response-suppress') || hasHeader(mail, 'feedback-id')) return false;
+    if (BULK_CATEGORY.test(String(mail.category || ''))) return false;
+    if (/(no[-_.]?reply|do[-_.]?not[-_.]?reply|mailer-daemon|postmaster)/i.test(address)) return false;
+    if (AUTO_SUBJECT.test(`${mail.subject || ''}`) || /\bunsubscribe\b/i.test(`${mail.snippet || ''}`)) return false;
+    // 2. Someone you have already written to is a real person.
+    const known = sentToSet(rows);
+    if (known.has(address)) return true;
+    // 3. Sender looks like a role mailbox, a company or a bulk-mail platform.
+    if (ROLE_LOCAL.test(local) || (cleanName && ROLE_NAME.test(cleanName))) return false;
+    if (BULK_DOMAIN.test(domain) || BULK_SUBDOMAIN.test(domain)) return false;
+    if (/\d{5,}/.test(local) || local.length > 32 || /[=]{1}|bounce|mailer|campaign|[a-f0-9]{16,}/i.test(local)) return false;
+    if (cleanName && ORG_NAME.test(cleanName)) return false;
+    // 4. Personal addresses on public providers, or person-like names on any domain.
+    if (publicMail.test(domain)) return true;
+    const personalName = !!cleanName && /^[\p{L}][\p{L}.'-]+(\s+[\p{L}][\p{L}.'-]+){0,3}$/u.test(cleanName) && cleanName.split(/\s+/).length <= 4;
+    const personalLocal = /^[a-z]{2,}([._-][a-z]{1,})?$/i.test(local);
+    return personalName && personalLocal;
   }
+  window.isRealPersonMail = (mail) => isRealPerson(mail, snapshot().emails);
+  const isPersonMail = (mail, rows) => isRealPerson(mail, rows || snapshot().emails);
+  const isUnseen = (m) => !!(m?.unread || m?.is_read === false);
+  const MAIL_WINDOW_MS = 21 * 24 * 3600 * 1000;
+  /* Replies owed to real people. unseen = shows in Command Center; seenOwed = removed from the list but Aries keeps reminding. */
+  function owedReplies(data) {
+    const rows = data?.emails || [];
+    const base = rows.filter(m => !isOutgoingMail(m) && !m.trashed && !m.archived &&
+      !['trash','spam','archive','sent','draft','drafts'].includes(String(m.folder||'inbox').toLowerCase()) &&
+      !ignoredMailIds.has(mailKey(m)) && isPersonMail(m, rows) && !hasReply(m, rows) &&
+      (!mailTime(m) || Date.now() - mailTime(m) <= MAIL_WINDOW_MS));
+    const byTime = (a, b) => mailTime(b) - mailTime(a);
+    return { unseen: base.filter(isUnseen).sort(byTime), seenOwed: base.filter(m => !isUnseen(m)).sort(byTime) };
+  }
+  window.getOwedReplies = () => owedReplies(snapshot());
   const weight = (t) => ({urgent:4,high:3,normal:2,low:1}[String(t?.priority||'normal').toLowerCase()] || 2);
   const ensureBoss = (value) => {
     let text = String(value ?? '').trim();
@@ -89,43 +148,41 @@
     deck.className = 'ceo-command-deck';
     deck.setAttribute('aria-label', 'Executive command center');
     deck.innerHTML = `
-      <div class="ceo-deck-main">
-        <div class="ceo-deck-topline"><span class="ceo-live-dot"></span><span>EXECUTIVE COMMAND CENTER</span><span class="ceo-deck-date" id="ceoDeckDate">TODAY</span></div>
-        <div class="ceo-deck-title-row"><div><p class="ceo-deck-overline">YOUR PERSONAL OFFICE</p><h2 id="ceoBossGreeting">Good day, Boss.</h2><p id="ceoExecutiveSummary">Your priorities, schedule and important conversations in one place.</p></div></div>
+      <header class="ceo-deck-head">
+        <div class="ceo-deck-id">
+          <div class="ceo-deck-topline"><span class="ceo-live-dot"></span><span>EXECUTIVE COMMAND CENTER</span><span class="ceo-deck-date" id="ceoDeckDate">TODAY</span></div>
+          <h2 id="ceoBossGreeting">Good day, Boss.</h2>
+          <p id="ceoExecutiveSummary">Your priorities, schedule and important conversations in one place.</p>
+        </div>
         <div class="ceo-deck-actions">
           <button type="button" data-ceo-action="brief"><span>✦</span><b>Executive brief</b></button>
           <button type="button" data-ceo-action="task"><span>＋</span><b>Capture task</b></button>
           <button type="button" data-ceo-action="compose"><span>↗</span><b>Compose mail</b></button>
-          <button type="button" data-ceo-action="sync"><span>⟳</span><b>Sync accounts</b></button>
+          <button type="button" data-ceo-action="sync"><span>⟳</span><b>Sync</b></button>
         </div>
-      </div>
-      <div class="ceo-deck-side">
-        <div class="ceo-side-head"><span>ATTENTION RADAR</span><span id="ceoRadarCount">0 ITEMS</span></div>
-        <div class="ceo-radar-list" id="ceoRadarList"><div class="ceo-radar-empty">Your priority radar is loading…</div></div>
-        <div class="ceo-received-mail-panel">
-          <div class="ceo-side-head"><span>RECEIVED MAIL · FOLLOW-UP</span><span id="ceoPendingMailCount">0 PENDING</span></div>
-          <div class="ceo-received-mail-list" id="ceoReceivedMailList"><div class="ceo-radar-empty">No mail follow-ups.</div></div>
-          <small class="ceo-mail-policy">Aries never sends a reply automatically. Reply opens a draft for your review; Ignore stops reminders but keeps the message in your inbox.</small>
-        </div>
-        <div class="ceo-deck-foot"><span><i></i> PRIVATE WORKSPACE</span><span id="ceoLastRefresh">LIVE DATA</span></div>
-      </div>
-      <div class="ceo-task-control-panel">
-        <div class="ceo-task-panel-head">
-          <div><span>YOUR TASKS</span><strong>Task control</strong><small>Aries-created and personally created tasks · completed items stay here until ignored</small></div>
-          <div class="ceo-task-tabs" role="group" aria-label="Filter executive tasks">
-            <button type="button" class="is-active" data-ceo-task-filter="all">All</button>
-            <button type="button" data-ceo-task-filter="open">To do</button>
-            <button type="button" data-ceo-task-filter="done">Completed</button>
+      </header>
+      <div class="ceo-deck-body">
+        <section class="ceo-task-control-panel" aria-label="Task control" title="Aries-created and personally created tasks · completed items stay here until ignored">
+          <div class="ceo-pane-head">
+            <div><span class="ceo-pane-kicker">TASK CONTROL</span><strong id="ceoTaskHeadline">Your tasks</strong></div>
+            <div class="ceo-task-tabs" role="group" aria-label="Filter executive tasks">
+              <button type="button" class="is-active" data-ceo-task-filter="all">All</button>
+              <button type="button" data-ceo-task-filter="open">To do</button>
+              <button type="button" data-ceo-task-filter="done">Completed</button>
+            </div>
           </div>
-        </div>
-        <div class="ceo-task-control-list" id="ceoTaskControlList"><div class="ceo-radar-empty">Loading your tasks…</div></div>
+          <div class="ceo-task-control-list" id="ceoTaskControlList"><div class="ceo-empty">Loading your tasks…</div></div>
+        </section>
+        <section class="ceo-received-mail-panel" aria-label="Received mail from people">
+          <div class="ceo-pane-head">
+            <div><span class="ceo-pane-kicker">RECEIVED MAIL · REAL PEOPLE</span><strong id="ceoMailHeadline">Waiting for you</strong></div>
+            <span class="ceo-count-pill" id="ceoPendingMailCount">0 NEW</span>
+          </div>
+          <div class="ceo-received-mail-list" id="ceoReceivedMailList"><div class="ceo-empty">No new messages from people.</div></div>
+          <button type="button" class="ceo-tracking-chip" id="ceoTrackingChip" hidden></button>
+        </section>
       </div>
-      <div class="ceo-metric-strip">
-        <div><small>OPEN TASKS</small><strong id="ceoOpenTasks">—</strong><span id="ceoTaskSub">Your active workload</span></div>
-        <div><small>UNREAD MAIL</small><strong id="ceoUnreadMail">—</strong><span id="ceoMailSub">Across connected inboxes</span></div>
-        <div><small>TODAY’S MEETINGS</small><strong id="ceoTodayEvents">—</strong><span id="ceoEventSub">Calendar commitments</span></div>
-        <div><small>ACTIVE MAILBOX</small><strong id="ceoGoogleAccounts">—</strong><span>Single selected mailbox</span></div>
-      </div>`;
+      <footer class="ceo-deck-foot"><span><i></i> PRIVATE WORKSPACE</span><span class="ceo-mail-policy">Aries never sends a reply for you · Reply opens a draft · Ignore keeps the email in your inbox</span><span id="ceoLastRefresh">LIVE DATA</span></footer>`;
     welcome.insertAdjacentElement('afterend', deck);
     deck.querySelectorAll('[data-ceo-action]').forEach(button => button.addEventListener('click', () => runDeckAction(button.dataset.ceoAction)));
     deck.querySelectorAll('[data-ceo-task-filter]').forEach(button => button.addEventListener('click', () => {
@@ -133,13 +190,14 @@
       deck.querySelectorAll('[data-ceo-task-filter]').forEach(b => b.classList.toggle('is-active', b === button));
       renderExecutiveTaskList(snapshot());
     }));
+    deck.querySelector('#ceoTrackingChip')?.addEventListener('click', () => window.ariesRemindOwedReplies?.({force:true}));
     renderExecutiveDeck();
   }
   function runDeckAction(action) {
     if (action === 'brief') {
       window.showPage?.('assistant');
       const input = $('assistantInput');
-      if (input) { input.value = 'Give me my executive briefing: top priorities, overdue tasks, important unread mail and today’s schedule.'; input.focus(); }
+      if (input) { input.value = 'Give me my executive briefing: top priorities, overdue tasks, important unread mail, people I still owe a reply to, and today’s schedule.'; input.focus(); }
       return;
     }
     if (action === 'task') {
@@ -174,7 +232,7 @@
         <div class="ceo-task-control-copy"><strong>${safe(t.title || 'Untitled task')}</strong><small>${safe(dueLabel)} · ${auto?'AUTO · ARIES':'CREATED BY YOU'}${done?' · COMPLETED':''}</small></div>
         <div class="ceo-task-control-actions">${done?'<span class="ceo-completed-label">Completed</span>':`<button type="button" class="ceo-task-complete" data-ceo-task-complete="${id}">Completed</button>`}<button type="button" class="ceo-task-ignore" data-ceo-task-ignore="${id}">Ignore</button></div>
       </article>`;
-    }).join('') : `<div class="ceo-radar-empty">${ceoTaskFilter==='done'?'No completed tasks yet.':'No tasks to show. Add a task or let Aries capture one from your inbox.'}</div>`;
+    }).join('') : `<div class="ceo-empty">${ceoTaskFilter==='done'?'No completed tasks yet.':'No tasks to show. Add a task or let Aries capture one from your inbox.'}</div>`;
     host.querySelectorAll('[data-ceo-task-complete]').forEach(button => button.addEventListener('click', () => window.completeTaskFromAries?.(button.dataset.ceoTaskComplete)));
     host.querySelectorAll('[data-ceo-task-ignore]').forEach(button => button.addEventListener('click', () => window.ignoreTaskFromAries?.(button.dataset.ceoTaskIgnore)));
   }
@@ -182,23 +240,29 @@
   function renderReceivedMail(data) {
     const host = $('ceoReceivedMailList');
     if (!host) return;
-    const pending = (data.emails || [])
-      .filter(m => !isOutgoingMail(m) && !m.trashed && !m.archived &&
-        !['trash','spam','archive'].includes(String(m.folder||'inbox').toLowerCase()) &&
-        isPersonMail(m) && !ignoredMailIds.has(mailKey(m)) && !hasReply(m, data.emails || []))
-      .sort((a,b) => mailTime(b) - mailTime(a))
-      .slice(0,5);
+    const { unseen, seenOwed } = owedReplies(data);
+    const pending = unseen.slice(0, 6);
     const count = $('ceoPendingMailCount');
-    if (count) count.textContent = `${pending.length} PENDING`;
+    if (count) count.textContent = `${unseen.length} NEW`;
+    const headline = $('ceoMailHeadline');
+    if (headline) headline.textContent = unseen.length ? `${unseen.length} unseen from people` : 'Inbox from people is clear';
+    const chip = $('ceoTrackingChip');
+    if (chip) {
+      chip.hidden = !seenOwed.length;
+      chip.textContent = seenOwed.length ? `● Aries is tracking ${seenOwed.length} seen message${seenOwed.length === 1 ? '' : 's'} you still need to reply to · Tap to hear` : '';
+    }
     host.innerHTML = pending.length ? pending.map(m => {
       const id = safe(mailKey(m));
-      const received = mailTime(m) ? new Date(mailTime(m)).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}) : 'Recently received';
+      const received = mailTime(m) ? new Date(mailTime(m)).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}) : 'Recently';
       const sender = m.name || m.email || 'Unknown sender';
+      const initials = String(sender).split(/[\s@.]+/).filter(Boolean).slice(0,2).map(x => x[0]).join('').toUpperCase() || '?';
       return `<article class="ceo-received-mail-row" data-ceo-mail-row="${id}">
-        <div class="ceo-received-mail-copy"><strong>${safe(sender)}</strong><small>${safe(m.subject || '(no subject)')}</small><span>${safe(m.snippet || 'No preview available')} · ${safe(received)}</span></div>
-        <div class="ceo-received-mail-actions"><button type="button" class="ceo-mail-reply" data-ceo-mail-reply="${id}">Reply</button><button type="button" class="ceo-mail-ignore" data-ceo-mail-ignore="${id}">Ignore</button></div>
+        <span class="ceo-mail-avatar" aria-hidden="true">${safe(initials)}</span>
+        <div class="ceo-received-mail-copy"><strong>${safe(sender)} <em>${safe(received)}</em></strong><small>${safe(m.subject || '(no subject)')}</small><span>${safe(m.snippet || 'No preview available')}</span></div>
+        <div class="ceo-received-mail-actions"><button type="button" class="ceo-mail-open" data-ceo-mail-open="${id}">Open</button><button type="button" class="ceo-mail-reply" data-ceo-mail-reply="${id}">Reply</button><button type="button" class="ceo-mail-ignore" data-ceo-mail-ignore="${id}">Ignore</button></div>
       </article>`;
-    }).join('') : '<div class="ceo-radar-empty">No person-to-person email is waiting for a reply. New messages will appear here.</div>';
+    }).join('') : `<div class="ceo-empty">${seenOwed.length ? 'No unseen messages. Seen messages stay with Aries until you reply.' : 'No unseen messages from real people. New ones appear here instantly.'}</div>`;
+    host.querySelectorAll('[data-ceo-mail-open]').forEach(button => button.addEventListener('click', () => window.openMail?.(button.dataset.ceoMailOpen)));
     host.querySelectorAll('[data-ceo-mail-reply]').forEach(button => button.addEventListener('click', () => {
       const id = button.dataset.ceoMailReply;
       if (typeof window.replyToMail === 'function') window.replyToMail(id);
@@ -273,34 +337,24 @@
     });
     const urgentTasks = open.filter(t => weight(t) >= 3);
     const importantMail = unread.filter(m => m.important || m.is_important || /urgent|action required|payment|approval|deadline|invitation|meeting|invoice/i.test(`${m.subject||''} ${m.snippet||''}`));
-    const radar = [];
-    urgentTasks.sort((a,b)=>weight(b)-weight(a)||(dateOf(a)?.getTime()||Infinity)-(dateOf(b)?.getTime()||Infinity)).slice(0,3).forEach(t => {
-      const due=dateOf(t), late=due && due.getTime()<now.getTime() && !isDone(t);
-      radar.push({type:'task',id:t.id,sourceMailId:t.sourceMailId||'',sourceMailAccountId:t.sourceMailAccountId||'',label:t.title||'Untitled task',meta:late?'OVERDUE':`${String(t.priority||'High').toUpperCase()} PRIORITY`,tone:late?'danger':'warm'});
-    });
-    importantMail.slice(0,2).forEach(m => radar.push({type:'mail',id:m.id,label:m.subject||'Important email',meta:`FROM ${m.name||m.email||'SENDER'}`,tone:'cool'}));
+    const owed = owedReplies(data);
     const g=$('ceoBossGreeting');
     if(g)g.textContent=`Good ${now.getHours()<12?'morning':now.getHours()<17?'afternoon':'evening'}, Boss.`;
     const date=$('ceoDeckDate');
     if(date)date.textContent=now.toLocaleDateString([], {weekday:'short',month:'short',day:'numeric'}).toUpperCase();
     const summary=$('ceoExecutiveSummary');
-    if(summary)summary.textContent=open.length ? `You have ${open.length} open tasks, ${unread.length} unread emails and ${todayEvents.length} meetings today. Here is what needs your attention.` : `Your task list is clear. You have ${unread.length} unread emails and ${todayEvents.length} meetings today.`;
+    if(summary){
+      const bits=[`${open.length} open task${open.length===1?'':'s'}`,`${todayEvents.length} meeting${todayEvents.length===1?'':'s'} today`];
+      const people=owed.unseen.length+owed.seenOwed.length;
+      summary.textContent=`${bits.join(' · ')} · ${people?`${people} ${people===1?'person is':'people are'} waiting for your reply`:'no replies owed'}${urgentTasks.length?` · ${urgentTasks.length} high priority`:''}.`;
+    }
+    const headline=$('ceoTaskHeadline'); if(headline) headline.textContent=open.length?`${open.length} to do${urgentTasks.length?` · ${urgentTasks.length} high priority`:''}`:'All clear';
     const set=(id,value)=>{const e=$(id);if(e)e.textContent=value;};
     set('ceoOpenTasks',open.length);set('ceoUnreadMail',unread.length);set('ceoTodayEvents',todayEvents.length);set('ceoGoogleAccounts',data.accounts.length ? 1 : 0);
     set('ceoTaskSub',`${urgentTasks.length} high or urgent`);set('ceoMailSub',`${importantMail.length} marked or detected important`);set('ceoEventSub',todayEvents.length?'Across your selected calendar':'No meetings scheduled');
-    set('ceoRadarCount',`${radar.length} ITEMS`);
-    const host=$('ceoRadarList');
-    if(host)host.innerHTML=radar.length?radar.slice(0,5).map(item=>`<button type="button" class="ceo-radar-item ${item.tone}" data-radar-type="${item.type}" data-radar-id="${safe(String(item.id||''))}" data-source-mail-id="${safe(String(item.sourceMailId||''))}" data-source-account-id="${safe(String(item.sourceMailAccountId||''))}"><span class="ceo-radar-icon">${item.type==='task'?'✓':'✉'}</span><span><b>${safe(item.label)}</b><small>${safe(item.meta)}</small></span><i>↗</i></button>`).join(''):'<div class="ceo-radar-empty">No urgent items. Your attention is clear.</div>';
     renderExecutiveTaskList(data);
     renderReceivedMail(data);
-    host?.querySelectorAll('[data-radar-type]').forEach(b=>b.addEventListener('click',()=>{
-      const id=b.dataset.radarId;
-      if(b.dataset.radarType==='mail'){window.openMail?.(id);return;}
-      if(b.dataset.sourceMailId){window.openTaskSourceEmail?.(b.dataset.sourceMailId,b.dataset.sourceAccountId);return;}
-      if(typeof window.setTaskFilter==='function')window.setTaskFilter('all');
-      window.showPage?.('tasks');
-      requestAnimationFrame(()=>{const row=host.ownerDocument.querySelector(`[data-task-row="${CSS.escape(id)}"]`);row?.scrollIntoView({behavior:'smooth',block:'center'});row?.classList.add('notification-target');setTimeout(()=>row?.classList.remove('notification-target'),1800);});
-    }));
+    try { window.renderPriorityEmail?.(); } catch (_) {}
     set('ceoLastRefresh',`UPDATED ${now.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}`);
   }
 

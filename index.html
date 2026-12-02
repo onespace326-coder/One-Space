@@ -1025,7 +1025,7 @@ body.dark{--mail-icon-neutral:#aeb8c6}
 .aries-face-setup{width:100%}
 @media(max-width:620px){.aries-camera-stage{min-height:300px;max-height:none;aspect-ratio:4/3}.aries-camera-stage video{max-height:none}.aries-camera-guide{inset:8% 27% 12%}}
 </style>
-<link rel="stylesheet" href="onespace-v19-executive.css?v=38.0"/>
+<link rel="stylesheet" href="onespace-v19-executive.css?v=39.0"/>
 <link rel="stylesheet" href="onespace-v29-premium.css?v=29.0"/>
 <link rel="stylesheet" href="onespace-v30-premium.css?v=30.0"/>
 </head>
@@ -1104,7 +1104,7 @@ body.dark{--mail-icon-neutral:#aeb8c6}
 <div class="rightcol">
 <div class="panel up-wrap"><span class="up-blob ub1"></span><span class="up-blob ub2"></span><div class="panel-head" style="padding:0 0 12px;border:0"><div><h3><span class="up-live"></span>Next event</h3><small>Live countdown · meeting details and preparation</small></div><button class="textbtn" onclick="showPage('calendar')">Open →</button></div><div id="upcomingBig"></div></div><div hidden="" id="accountSummary"></div>
 
-<div class="panel priority-mail-panel"><div class="panel-head"><div><h3>Needs your attention</h3><small>Important email · updates as your inbox changes</small></div><button class="textbtn" onclick="showPage('mail')">Inbox →</button></div><div class="priority-email-content" id="priorityEmailCard"></div><div class="priority-email-footer"><span><i></i> Live mailbox status</span><button class="softbtn" onclick="openModal('connectModal')">Connect Google</button></div></div>
+<div class="panel priority-mail-panel"><div class="panel-head"><div><h3>Needs your attention <span class="attn-count" id="attentionCount" aria-live="polite">0</span></h3><small id="attentionSub">Important email · updates as your inbox changes</small></div><button class="textbtn" onclick="showPage('mail')">Inbox →</button></div><div class="priority-email-content" id="priorityEmailCard"></div><div class="priority-email-footer"><span><i></i> Live mailbox status</span><button class="softbtn" onclick="openModal('connectModal')">Connect Google</button></div></div>
 </div>
 </div>
 <section class="panel aries-task-calendar-panel" aria-labelledby="ariesTaskCalendarTitle">
@@ -1684,14 +1684,20 @@ function renderOverviewKPIs(){
 }
 function renderPriorityEmail(){
  const box=document.getElementById('priorityEmailCard');if(!box)return;
- const inbox=emails.filter(e=>!e.trashed&&!e.archived&&!e.outbound&&e.folder!=='sent');
+ const inbox=emails.filter(e=>!e.trashed&&!e.archived&&!e.outbound&&e.folder!=='sent'&&e.folder!=='spam'&&e.folder!=='draft'&&e.folder!=='drafts');
  const tsOf=e=>Number(e.ts)||Date.parse(e.receivedAt||'')||0;
  const newest=(a,b)=>tsOf(b)-tsOf(a);
- const pool=inbox.filter(e=>e.unread&&e.important).sort(newest);
- const target=pool[0]||inbox.filter(e=>e.unread).sort(newest)[0]||inbox.sort(newest)[0];
- if(!target){box.innerHTML=window.onespaceMailboxEmptyHtml?window.onespaceMailboxEmptyHtml():'<div class="empty-note">Connect a mailbox to see important messages here.</div>';return}
- const isImp=!!target.important,tag=isImp?'Needs attention':'Unread message';
- box.innerHTML=`<div class="priority-email-top"><div class="priority-email-avatar" style="background:${safeText(target.color||'#e8eaff')};color:#fff">${safeText(target.initial||String(target.name||'?').split(' ').map(x=>x[0]).join('').slice(0,2))}</div><div style="min-width:0;flex:1"><span class="email-priority" style="${isImp?'':'background:var(--accent-soft);color:var(--blue)'}">${tag}</span><div class="priority-email-meta" style="margin-top:5px">${safeText(target.name)} · ${safeText(target.time||'Recently')} · ${safeText(target.provider||'Email')}</div></div></div><h4>${safeText(target.subject)}</h4><p>${safeText(target.snippet)}</p><div class="priority-email-actions"><button class="open-important" data-mail-id="${safeText(target.id)}" onclick="openMail(this.dataset.mailId)">${target.unread?'Read message':'Open message'} ↗</button><button data-mail-id="${safeText(target.id)}" onclick="markEmailHandled(this.dataset.mailId)">${target.unread?'Mark as handled':'Next message'}</button></div>`;
+ const keyword=/urgent|action required|approval|approve|deadline|invoice|payment|asap|overdue|final notice|response needed|meeting|invitation/i;
+ const isImp=e=>!!(e.important||e.is_important)||keyword.test((e.subject||'')+' '+(e.snippet||''));
+ /* distinct important unread emails: one card per thread, newest first */
+ const seenThread=new Set(),pool=[];
+ inbox.filter(e=>e.unread&&isImp(e)).sort(newest).forEach(e=>{const k=String(e.threadId||e.id);if(seenThread.has(k))return;seenThread.add(k);pool.push(e)});
+ const count=pool.length,badge=document.getElementById('attentionCount'),sub=document.getElementById('attentionSub');
+ if(badge){const changed=badge.textContent!==String(count);badge.textContent=String(count);badge.dataset.level=count?(count>=4?'high':'some'):'none';if(changed&&badge.dataset.ready){badge.classList.remove('is-bumped');void badge.offsetWidth;badge.classList.add('is-bumped')}badge.dataset.ready='1'}
+ if(sub)sub.textContent=count?count+' different important email'+(count===1?'':'s')+' · updated '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'No important email waiting · updates as your inbox changes';
+ if(!inbox.length){box.innerHTML=window.onespaceMailboxEmptyHtml?window.onespaceMailboxEmptyHtml():'<div class="empty-note">Connect a mailbox to see important messages here.</div>';return}
+ if(!count){const unread=inbox.filter(e=>e.unread).length;box.innerHTML='<div class="attn-clear"><b>All clear, Boss.</b><span>'+(unread?unread+' unread message'+(unread===1?'':'s')+' in your inbox, none marked important.':'No unread messages in your inbox.')+'</span></div>';return}
+ box.innerHTML='<ul class="attn-list">'+pool.slice(0,6).map(t=>{const initial=safeText(t.initial||String(t.name||'?').split(' ').map(x=>x[0]).join('').slice(0,2));return '<li class="attn-item"><div class="priority-email-avatar" style="background:'+safeText(t.color||'#8f6b58')+';color:#fff">'+initial+'</div><div class="attn-copy"><div class="attn-top"><b>'+safeText(t.name)+'</b><em>'+safeText(t.time||'Recently')+'</em></div><span class="attn-subject">'+safeText(t.subject)+'</span><small>'+safeText(t.snippet)+'</small></div><div class="attn-actions"><button class="open-important" data-mail-id="'+safeText(t.id)+'" onclick="openMail(this.dataset.mailId)">Read ↗</button><button data-mail-id="'+safeText(t.id)+'" onclick="markEmailHandled(this.dataset.mailId)">Handled</button></div></li>'}).join('')+'</ul>'+(count>6?'<button class="attn-more" onclick="showPage(\'mail\')">+ '+(count-6)+' more important · open inbox</button>':'');
 }
 function refreshOverview(){renderOverviewKPIs();renderPriorityEmail()}
 function markEmailHandled(id){const e=emails.find(x=>String(x.id)===String(id));if(e){e.unread=false;refreshMail();refreshOverview();toast('Email marked as handled') }else{renderPriorityEmail()}}
@@ -3560,7 +3566,7 @@ body:not(.dark):not([data-skin]){--accent:#8f6b58;--accent-strong:#765341;--acce
 <script src="onespace-supabase-data.js?v=38.0"></script>
 <script src="scheduled-tasks.js"></script>
 <script src="aries-v21-smart.js?v=21.0"></script>
-<script src="aries-intelligence.js?v=38.0"></script>
+<script src="aries-intelligence.js?v=39.0"></script>
 <script src="aries-personalization.js"></script>
 <script src="aries-face-auth.js"></script>
 <script src="aries-v18-task-calendar.js?v=38.0"></script>
@@ -3667,16 +3673,17 @@ body:not(.dark):not([data-skin]){--accent:#8f6b58;--accent-strong:#765341;--acce
 @media(max-width:620px){.aries-task-calendar-panel{padding:14px 11px}.aries-task-calendar-head{display:block}.aries-task-calendar-tools{justify-content:flex-start;margin-top:12px}.aries-task-calendar-summary{gap:5px}.aries-task-calendar-summary button{padding:8px}.aries-task-calendar-summary strong{font-size:16px}.aries-task-calendar-summary small{font-size:10px}.aries-task-calendar-main{padding:6px}.aries-task-weekdays,.aries-task-calendar-grid{gap:3px}.aries-task-day-cell{min-height:58px;padding:4px 3px;gap:3px}.aries-task-day-chip{font-size:10px;padding:2px}.aries-task-day-number strong{font-size:11px}.aries-task-day-number small{display:none}.aries-task-calendar-legend{gap:7px}.calendar-heat-note{margin-left:0}.aries-task-day-list{grid-template-columns:1fr}}
 </style>
 
-<script src="onespace-v19-executive.js?v=38.0" defer></script>
+<script src="onespace-v19-executive.js?v=39.0" defer></script>
 <link rel="stylesheet" href="onespace-v20-premium.css?v=20.1"/>
 <link rel="stylesheet" href="onespace-v21-glass.css?v=38.0"/>
 <script src="onespace-v20-live.js?v=38.0" defer></script>
-<script src="aries-v21-wake.js?v=38.0" defer></script>
+<script src="aries-v21-wake.js?v=39.0" defer></script>
 <link rel="stylesheet" href="onespace-v22-overview.css?v=22.0"/>
 <link rel="stylesheet" href="onespace-v31-theme.css?v=31.0"/>
 <link rel="stylesheet" href="onespace-v32-data-integrity.css?v=32.0"/>
 <link rel="stylesheet" href="onespace-v33-task-notifications.css?v=33.0"/>
 <link rel="stylesheet" href="onespace-v37-single-mailbox.css?v=38.0"/>
+<link rel="stylesheet" href="onespace-v39-overview.css?v=39.0"/>
 <script src="onespace-v22-mail.js?v=32.0" defer></script>
 <script src="aries-chrome-audio.js?v=31.0" defer></script>
 <script id="onespace-v30-intro-controller">(()=>{const el=document.getElementById('onespaceBrandIntro');if(!el)return;const reduce=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;const finish=()=>{el.classList.add('is-leaving');setTimeout(()=>el.remove(),reduce?0:520)};window.addEventListener('load',()=>setTimeout(finish,reduce?150:1750),{once:true});setTimeout(finish,4200);})();</script>
