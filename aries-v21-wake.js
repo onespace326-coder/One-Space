@@ -47,6 +47,17 @@
   const taskList = () => (typeof tasks !== 'undefined' && Array.isArray(tasks)) ? tasks : [];
   const eventList = () => (typeof events !== 'undefined' && Array.isArray(events)) ? events : [];
   const eventStart = e => { const d = e.startsAtISO ? new Date(e.startsAtISO) : null; return d && !Number.isNaN(d.getTime()) && !e.allDay ? d : null; };
+  const isOutgoing = m => !!m?.outbound || ['sent','draft','drafts','spam','trash'].includes(String(m?.folder||'').toLowerCase());
+  const isSentMail = m => !!m?.outbound || String(m?.folder||'').toLowerCase() === 'sent';
+  const mailThread = m => String(m?.threadId || m?.thread_id || '');
+  const hasSentReply = m => {
+    const thread = mailThread(m); if (!thread) return false;
+    return mailList().some(other => isSentMail(other) && mailThread(other) === thread &&
+      (!m.accountId || !other.accountId || String(m.accountId) === String(other.accountId)));
+  };
+  const isHumanSender = m => !/(no[-_.]?reply|do[-_.]?not[-_.]?reply|mailer-daemon|postmaster|newsletter|notifications?|automated)/i.test(`${m?.email||''} ${m?.name||''}`);
+  const receivedTime = m => Date.parse(m?.receivedAt || m?.received_at || m?.date || '') || Number(m?.ts) || 0;
+  const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
 
   function collect() {
     const out = [], now = Date.now();
@@ -55,17 +66,27 @@
       if (['sent', 'trash', 'spam', 'drafts', 'draft'].includes(String(m.folder || 'inbox').toLowerCase())) continue;
       out.push({ key: 'mail:' + mid(m), kind: 'mail', m });
     }
+    for (const m of mailList()) {
+      if (isOutgoing(m) || m.trashed || m.archived || !isHumanSender(m) || hasSentReply(m)) continue;
+      if (['sent','trash','spam','drafts','draft','archive'].includes(String(m.folder||'inbox').toLowerCase())) continue;
+      const key = mid(m);
+      if (window.isExecutiveMailIgnored?.(key)) continue;
+      const received = receivedTime(m);
+      if (received && now - received >= 24 * 60 * 60 * 1000 && !SENSITIVE.test(`${m.subject||''} ${m.snippet||''}`)) {
+        out.push({ key: `mail-followup:${key}:${localDay()}`, kind: 'mail-followup', m });
+      }
+    }
     for (const e of eventList()) {
       const s = eventStart(e); if (!s) continue;
       const mins = Math.round((s - now) / 60000);
       if (mins >= 0 && mins <= 15) out.push({ key: `evt:${e.id || e.title}:${s.getTime()}:${mins <= 5 ? 5 : 15}`, kind: 'event', e, mins });
     }
     for (const t of taskList()) {
-      if (t.done || t.status === 'completed' || !t.dueAt) continue;
+      if (t.done || t.ignored || t.status === 'completed' || !t.dueAt) continue;
       const due = new Date(t.dueAt); if (Number.isNaN(due.getTime())) continue;
       const mins = Math.round((due - now) / 60000);
       if (mins >= 0 && mins <= 60) out.push({ key: `task:${t.id}:soon:${due.getTime()}`, kind: 'task-soon', t, mins });
-      else if (mins < 0 && mins > -30) out.push({ key: `task:${t.id}:over:${due.getTime()}`, kind: 'task-over', t });
+      else if (mins < 0) out.push({ key: `task:${t.id}:over:${due.getTime()}:${localDay()}`, kind: 'task-over', t });
     }
     return out;
   }
@@ -97,7 +118,8 @@
     deliver(msg);
   }
   function compose(items) {
-    const mail = items.filter(i => i.kind === 'mail').map(i => i.m);
+    const mailItems = items.filter(i => i.kind === 'mail' || i.kind === 'mail-followup');
+    const mail = mailItems.map(i => ({...i.m, _ariesFollowup:i.kind === 'mail-followup'}));
     const evts = items.filter(i => i.kind === 'event').sort((a, b) => a.mins - b.mins);
     const soon = items.filter(i => i.kind === 'task-soon').sort((a, b) => a.mins - b.mins);
     const over = items.filter(i => i.kind === 'task-over');
@@ -107,16 +129,18 @@
 
     for (const { e } of urgentFirst.sort((a, b) => b.w - a.w)) {
       if (e.kind === 'event') { parts.push(`${speechSafe(e.e.title, 60)} starts ${e.mins <= 1 ? 'now' : `in ${e.mins} minutes`}.`); open = { screen: 'calendar', label: 'Open calendar' }; }
-      else { parts.push(`${speechSafe(e.t.title, 60)} is due ${e.mins <= 1 ? 'now' : `in ${e.mins} minutes`}.`); open = { screen: 'tasks', label: 'Open tasks' }; }
+      else { parts.push(`${speechSafe(e.t.title, 60)} is due ${e.mins <= 1 ? 'now' : `in ${e.mins} minutes`}. Have you completed it?`); open = { screen: 'tasks', label: 'Open tasks' }; }
       if (parts.length >= 2) break;
     }
-    if (over.length) parts.push(`${plural(over.length, 'task')} just became overdue, starting with ${speechSafe(over[0].t.title, 60)}.`);
+    if (over.length) parts.push(`${plural(over.length, 'task')} ${over.length===1?'is':'are'} still overdue, starting with ${speechSafe(over[0].t.title, 60)}. Have you completed it?`);
 
     const visibleMail = mail.filter(m => !SENSITIVE.test(`${m.subject || ''}`));
     if (visibleMail.length) {
       const imp = visibleMail.filter(isImportant), lead = (imp[0] || visibleMail[0]);
-      if (visibleMail.length === 1) parts.push(`New email from ${firstName(lead.name || lead.email)}: ${speechSafe(lead.subject, 70)}${isImportant(lead) ? ', and it looks important' : ''}.`);
-      else parts.push(`${plural(visibleMail.length, 'new email')}${imp.length ? `, ${imp.length === 1 ? 'one looks' : `${imp.length} look`} important` : ''}. ${imp.length ? 'Most urgent' : 'Latest'} is from ${firstName(lead.name || lead.email)}: ${speechSafe(lead.subject, 60)}.`);
+      const followupLead = visibleMail.find(m => m._ariesFollowup);
+      if (followupLead) parts.push(`I still haven't seen a reply to ${firstName(followupLead.name || followupLead.email)} about ${speechSafe(followupLead.subject, 65)}. Would you like to reply or ignore this follow-up?`);
+      else if (visibleMail.length === 1) parts.push(`New email from ${firstName(lead.name || lead.email)}: ${speechSafe(lead.subject, 70)}${isImportant(lead) ? ', and it looks important' : ''}. Would you like to reply or ignore it?`);
+      else parts.push(`${plural(visibleMail.length, 'new email')}${imp.length ? `, ${imp.length === 1 ? 'one looks' : `${imp.length} look`} important` : ''}. ${imp.length ? 'Most urgent' : 'Latest'} is from ${firstName(lead.name || lead.email)}: ${speechSafe(lead.subject, 60)}. Would you like to reply or ignore a follow-up?`);
       if (!parts.some(p => /starts|due/.test(p)) ) open = { screen: 'mail', label: 'Open inbox' };
     }
     if (mail.length > visibleMail.length) parts.push('A verification message also arrived; I haven’t read it out.');
@@ -130,14 +154,18 @@
     if (!parts.length) return null;
     const hr = hourNow(), greet = Date.now() - lastDelivered > 3 * 3600e3 ? (hr < 12 ? `Good morning, ${callName()}.` : hr < 17 ? `Good afternoon, ${callName()}.` : `Good evening, ${callName()}.`) : `${callName()}, update.`;
     const urgent = evts.length > 0 || soon.length > 0 || over.length > 0 || mail.some(isImportant);
-    return { text: `${greet} ${parts.join(' ')}`.replace(/\s+/g, ' ').trim(), open, urgent };
+    const followUpTask = soon[0]?.t || over[0]?.t || null;
+    const followUpMail = visibleMail.find(m => m._ariesFollowup) || visibleMail[0] || null;
+    return { text: `${greet} ${parts.join(' ')}`.replace(/\s+/g, ' ').trim(), open, urgent,
+      task: followUpTask ? {id:followUpTask.id,title:followUpTask.title} : null,
+      mail: followUpMail ? {id:followUpMail.id,name:followUpMail.name,email:followUpMail.email,subject:followUpMail.subject} : null };
   }
 
   /* ---------- card ---------- */
   function ensureCard() {
     let c = $('ariesWakeCard'); if (c) return c;
     c = document.createElement('aside'); c.id = 'ariesWakeCard'; c.className = 'aries-wake-card'; c.setAttribute('role', 'status'); c.setAttribute('aria-live', 'polite'); c.hidden = true;
-    c.innerHTML = `<div class="aries-wake-top"><span class="aries-wake-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><strong>Aries</strong><span class="aries-wake-state" id="ariesWakeState">Awake</span><button type="button" class="aries-wake-x" data-wake="close" aria-label="Dismiss update">×</button></div><p class="aries-wake-text" id="ariesWakeText"></p><div class="aries-wake-actions"><button type="button" class="softbtn primary" data-wake="open" id="ariesWakeOpen">Open</button><button type="button" class="softbtn" data-wake="replay">Replay</button><button type="button" class="softbtn" data-wake="mute" title="Mute Aries updates for an hour">Mute 1 h</button><button type="button" class="softbtn" data-wake="notify" id="ariesWakeNotify" hidden>Allow alerts</button></div>`;
+    c.innerHTML = `<div class="aries-wake-top"><span class="aries-wake-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><strong>Aries</strong><span class="aries-wake-state" id="ariesWakeState">Awake</span><button type="button" class="aries-wake-x" data-wake="close" aria-label="Dismiss update">×</button></div><p class="aries-wake-text" id="ariesWakeText"></p><div class="aries-wake-followup" id="ariesWakeTaskActions" hidden><span id="ariesWakeTaskQuestion">Did you complete this task?</span><button type="button" class="softbtn primary" data-wake="task-complete">Completed</button><button type="button" class="softbtn" data-wake="task-ignore">Ignore</button></div><div class="aries-wake-followup" id="ariesWakeMailActions" hidden><span id="ariesWakeMailQuestion">Would you like to reply?</span><button type="button" class="softbtn primary" data-wake="mail-reply">Reply</button><button type="button" class="softbtn" data-wake="mail-ignore">Ignore</button></div><div class="aries-wake-actions"><button type="button" class="softbtn primary" data-wake="open" id="ariesWakeOpen">Open</button><button type="button" class="softbtn" data-wake="replay">Replay</button><button type="button" class="softbtn" data-wake="mute" title="Mute Aries updates for an hour">Mute 1 h</button><button type="button" class="softbtn" data-wake="notify" id="ariesWakeNotify" hidden>Allow alerts</button></div>`;
     document.body.appendChild(c);
     c.addEventListener('click', e => {
       const b = e.target.closest('[data-wake]'); if (!b) return;
@@ -146,6 +174,10 @@
       if (act === 'open') { const o = c._open; if (o?.screen) window.showPage?.(o.screen); hideCard(); }
       if (act === 'replay' && c._text) { stopSpeech(); speak(c._text); }
       if (act === 'mute') { cfg.mutedUntil = Date.now() + 3600e3; saveCfg(); stopSpeech(); hideCard(); window.toast?.('Aries updates are muted for an hour.'); }
+      if (act === 'task-complete' && c._task?.id) { Promise.resolve(window.completeTaskFromAries?.(c._task.id)).then(() => hideCard()); }
+      if (act === 'task-ignore' && c._task?.id) { Promise.resolve(window.ignoreTaskFromAries?.(c._task.id)).then(() => hideCard()); }
+      if (act === 'mail-reply' && c._mail?.id) { window.replyToMail?.(c._mail.id); hideCard(); }
+      if (act === 'mail-ignore' && c._mail?.id) { window.ignoreExecutiveMail?.(c._mail.id); hideCard(); }
       if (act === 'notify') { Notification.requestPermission().then(p => { if (p === 'granted') { try { prefs.desktopNotifications = true; persistPrefs?.(); } catch (_) {} window.toast?.('Desktop alerts allowed.'); } b.hidden = true; }); }
     });
     c.addEventListener('mouseenter', () => clearTimeout(hideTimer));
@@ -154,8 +186,16 @@
   }
   function showCard(msg) {
     const c = ensureCard();
-    c._text = msg.text; c._open = msg.open;
+    c._text = msg.text; c._open = msg.open; c._task = msg.task || null; c._mail = msg.mail || null;
     $('ariesWakeText').textContent = msg.text;
+    const taskActions = $('ariesWakeTaskActions'), mailActions = $('ariesWakeMailActions');
+    if (taskActions) taskActions.hidden = !c._task;
+    if (mailActions) mailActions.hidden = !c._mail;
+    const taskQuestion = $('ariesWakeTaskQuestion');
+    if (taskQuestion && c._task) taskQuestion.textContent = `Did you complete “${speechSafe(c._task.title, 72)}”?`;
+    const mailQuestion = $('ariesWakeMailQuestion');
+    if (mailQuestion && c._mail) mailQuestion.textContent = `Still waiting for a reply to ${firstName(c._mail.name || c._mail.email)}?`;
+
     const o = $('ariesWakeOpen'); if (o) o.textContent = msg.open?.label || 'Open';
     const n = $('ariesWakeNotify'); if (n) n.hidden = !('Notification' in window) || Notification.permission !== 'default';
     c.hidden = false; requestAnimationFrame(() => c.classList.add('is-open'));

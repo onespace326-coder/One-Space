@@ -1,0 +1,60 @@
+ONESPACE V38 BUILD VERIFICATION
+===============================
+Package: OneSpace V38 Executive Task Control & Mail Follow-up
+
+RESULT: PASS (STATIC VERIFICATION)
+
+Regression suite:
+  node onespace-v38-regression.test.mjs
+  PASS 36 checks
+
+Coverage:
+  - V37 single-mailbox selection and account isolation retained
+  - All synchronized received mail remains available to Aries scan
+  - “Mail, organised for you” overview panel removed
+  - Executive Command includes auto-created and manual task history
+  - Task source labels distinguish Aries-created and user-created tasks
+  - Completed tasks remain visible until explicitly ignored
+  - Ignore state persists using the existing tasks.description field
+  - Ignored tasks appear in the My tasks Ignored filter
+  - Main task checkbox completion saves to the signed-in account
+  - Destructive delete shortcut removed from task rows
+  - Calendar task planner can create a task for the selected date
+  - Date-picker deadline persists to due_at as an end-of-day timestamp
+  - Executive Command displays received person-to-person email
+  - Reply opens the existing composer; no automatic email sending
+  - Ignore suppresses follow-ups without changing the Gmail message
+  - Sent replies clear matching thread follow-ups
+  - Aries asks whether near-due/overdue tasks are complete
+  - Aries reminder card offers Completed and Ignore task actions
+  - Unanswered human email is followed up after 24 hours, then daily
+  - Aries mail reminder offers Reply and Ignore
+  - Follow-up mail reminder actions target the correct email
+  - Existing notification, calendar and one-mailbox flows retained
+  - 16 inline JavaScript blocks parse
+  - External JavaScript syntax checks passed
+  - Local HTML assets resolve
+
+Files changed:
+  index.html
+  onespace-supabase-data.js
+  onespace-v19-executive.js
+  onespace-v19-executive.css
+  onespace-v20-live.js
+  aries-v18-task-calendar.js
+  aries-v21-wake.js
+  onespace-v21-glass.css
+  sw.js
+
+Additional files:
+  README_V38_EXECUTIVE_TASK_MAIL_FOLLOWUP.md
+  onespace-v38-regression.test.mjs
+  V38_BUILD_VERIFICATION.txt
+
+LIMITS:
+  - Static tests and syntax checks only; no live browser visual test.
+  - No live Supabase or Gmail API operations were performed.
+  - No Google OAuth flow or production deployment was tested.
+  - Email ignore state is stored in local browser storage and is not synchronized to other devices.
+  - Aries reminders require OneSpace to be open in the browser; no server-side push/background scheduler was added.
+  - Reply opens the existing composer; sending remains subject to the existing approval/send workflow and Gmail permissions.

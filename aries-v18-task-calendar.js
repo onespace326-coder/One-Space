@@ -46,7 +46,7 @@
   }
   function openTasks() {
     return (typeof tasks !== 'undefined' && Array.isArray(tasks) ? tasks : [])
-      .filter(t => !t.done && !['completed','cancelled'].includes(String(t.status||'').toLowerCase()));
+      .filter(t => !t.done && !t.ignored && !['completed','cancelled'].includes(String(t.status||'').toLowerCase()));
   }
   function dayDelta(key) { const d=fromKey(key),t=fromKey(today()); return d ? Math.round((d-t)/86400000) : null; }
   function pressure(rows) {
@@ -139,6 +139,16 @@
   }
   window.shiftAriesTaskCalendar=delta=>{view.setMonth(view.getMonth()+Number(delta||0));selected=keyOf(view);filter='date';render();};
   window.goAriesTaskCalendarToday=()=>{const d=new Date();view=new Date(d.getFullYear(),d.getMonth(),1,12);selected=today();filter='date';render();};
+  window.createTaskOnSelectedCalendarDate=()=>{
+    const target=selected||today();
+    window.showPage?.('tasks');
+    setTimeout(()=>{
+      const dateInput=$('newTaskDueDate'),titleInput=$('newTaskInput');
+      if(dateInput)dateInput.value=target;
+      if(titleInput){titleInput.focus();titleInput.placeholder='What needs to be done on '+(fromKey(target)?.toLocaleDateString(undefined,{month:'short',day:'numeric'})||'this date')+'?';}
+      window.toast?.('New task deadline set to '+(fromKey(target)?.toLocaleDateString(undefined,{month:'long',day:'numeric',year:'numeric'})||target)+'.');
+    },100);
+  };
   window.filterAriesTaskCalendar=key=>{filter=key==='all'?'month':key;render();};
   // Compatibility aliases for older Aries code paths that request a heatmap refresh.
   window.renderAriesTaskCalendar=render;

@@ -292,3 +292,11 @@ body.dark .auth-card-eyebrow{color:color-mix(in srgb,var(--accent) 70%,#fff)!imp
   body::before,.aries-wake-card.is-speaking .aries-wake-bars i,.aries-wake-card.is-waiting .aries-wake-bars i{animation:none!important}
   .aries-wake-card{transition:none}
 }
+
+
+/* Aries task and email response prompts */
+.aries-wake-followup{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 10px;padding:9px 10px;border:1px solid var(--g-edge);border-radius:13px;background:color-mix(in srgb,var(--accent) 7%,var(--panel))}
+.aries-wake-followup[hidden]{display:none}
+.aries-wake-followup>span{flex:1 1 100%;font-size:11px;font-weight:750;color:var(--soft-ink)}
+.aries-wake-followup button{min-height:30px;padding:0 10px;font-size:11px}
+@media(max-width:520px){.aries-wake-followup button{flex:1}.aries-wake-followup>span{line-height:1.4}}

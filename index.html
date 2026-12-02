@@ -1025,7 +1025,7 @@ body.dark{--mail-icon-neutral:#aeb8c6}
 .aries-face-setup{width:100%}
 @media(max-width:620px){.aries-camera-stage{min-height:300px;max-height:none;aspect-ratio:4/3}.aries-camera-stage video{max-height:none}.aries-camera-guide{inset:8% 27% 12%}}
 </style>
-<link rel="stylesheet" href="onespace-v19-executive.css?v=19.0"/>
+<link rel="stylesheet" href="onespace-v19-executive.css?v=38.0"/>
 <link rel="stylesheet" href="onespace-v29-premium.css?v=29.0"/>
 <link rel="stylesheet" href="onespace-v30-premium.css?v=30.0"/>
 </head>
@@ -1099,7 +1099,6 @@ body.dark{--mail-icon-neutral:#aeb8c6}
 <div class="layout">
 <div class="leftcol">
 
-<div class="panel overview-mail-intelligence"><div class="panel-head"><div><h3>Mail, organised for you</h3><small>Smart categories detected from sender and subject details</small></div><button class="textbtn" onclick="showPage('mail')">Open inbox ↗</button></div><div class="overview-mail-filters" id="overviewMailFilters"><button class="selected" data-overview-mail-filter="all" onclick="setOverviewMailFilter('all')">All mail <b id="mailCatAll">0</b></button><button data-overview-mail-filter="transactions" onclick="setOverviewMailFilter('transactions')">Transactions <b id="mailCatTransactions">0</b></button><button data-overview-mail-filter="orders" onclick="setOverviewMailFilter('orders')">Orders <b id="mailCatOrders">0</b></button><button data-overview-mail-filter="subscriptions" onclick="setOverviewMailFilter('subscriptions')">Subscriptions <b id="mailCatSubscriptions">0</b></button><button data-overview-mail-filter="offers" onclick="setOverviewMailFilter('offers')">Complimentary &amp; offers <b id="mailCatOffers">0</b></button><button data-overview-mail-filter="people" onclick="setOverviewMailFilter('people')">People <b id="mailCatPeople">0</b></button></div><div id="overviewMailCategoryList" class="overview-mail-category-list"></div><div class="overview-mail-foot"><span><i></i> Categories are inferred from visible email metadata</span><button type="button" onclick="showPage('mail')">Review all messages ↗</button></div></div>
 <div class="panel" style="display:none"><div class="panel-head"><div><h3>Upcoming calendar</h3><small>Your next events across calendars</small></div><button class="textbtn" onclick="showPage('calendar')">Open calendar →</button></div><div class="calendar-list" id="upcomingEvents"></div></div>
 </div>
 <div class="rightcol">
@@ -1111,7 +1110,7 @@ body.dark{--mail-icon-neutral:#aeb8c6}
 <section class="panel aries-task-calendar-panel" aria-labelledby="ariesTaskCalendarTitle">
   <div class="aries-task-calendar-head">
     <div><span class="eyebrow">ARIES · TASK PLANNER</span><h3 id="ariesTaskCalendarTitle">Upcoming tasks &amp; deadlines</h3><p>Month view of your open work. Select a date to review tasks, adjust deadlines and change priorities.</p></div>
-    <div class="aries-task-calendar-tools"><button type="button" class="textbtn" onclick="goAriesTaskCalendarToday()">Today</button><button type="button" class="calendar-nav" aria-label="Previous month" onclick="shiftAriesTaskCalendar(-1)">‹</button><strong id="ariesTaskCalendarMonth">This month</strong><button type="button" class="calendar-nav" aria-label="Next month" onclick="shiftAriesTaskCalendar(1)">›</button><button type="button" class="softbtn primary" onclick="showPage('tasks');setTimeout(()=>document.getElementById('newTaskInput')?.focus(),80)">＋ Add task</button></div>
+    <div class="aries-task-calendar-tools"><button type="button" class="textbtn" onclick="goAriesTaskCalendarToday()">Today</button><button type="button" class="calendar-nav" aria-label="Previous month" onclick="shiftAriesTaskCalendar(-1)">‹</button><strong id="ariesTaskCalendarMonth">This month</strong><button type="button" class="calendar-nav" aria-label="Next month" onclick="shiftAriesTaskCalendar(1)">›</button><button type="button" class="softbtn primary" onclick="createTaskOnSelectedCalendarDate()">＋ Create task for date</button></div>
   </div>
   <div class="aries-task-calendar-summary" id="ariesTaskCalendarSummary"></div>
   <div class="aries-task-calendar-layout">
@@ -1123,7 +1122,7 @@ body.dark{--mail-icon-neutral:#aeb8c6}
     <aside class="aries-task-day-panel">
       <div class="aries-task-day-heading"><span>SELECTED DAY</span><h4 id="ariesTaskSelectedDate">Tasks on this date</h4><small id="ariesTaskSelectedSummary">Select a date in the calendar</small></div>
       <div class="aries-task-day-list" id="ariesTaskSelectedList"></div>
-      <div class="aries-task-day-footer"><button type="button" class="textbtn" onclick="filterAriesTaskCalendar('overdue')">Review overdue ↗</button><button type="button" class="textbtn" onclick="filterAriesTaskCalendar('undated')">No deadline ↗</button></div>
+      <div class="aries-task-day-footer"><button type="button" class="textbtn" onclick="createTaskOnSelectedCalendarDate()">＋ Create task for this date</button><button type="button" class="textbtn" onclick="filterAriesTaskCalendar('overdue')">Review overdue ↗</button><button type="button" class="textbtn" onclick="filterAriesTaskCalendar('undated')">No deadline ↗</button></div>
     </aside>
   </div>
 </section>
@@ -1211,7 +1210,7 @@ body.dark{--mail-icon-neutral:#aeb8c6}
 <div class="page-title"><div><div class="eyebrow">Make space for what matters</div><h2>My tasks</h2><p class="page-subtitle">A clear list, realistic priorities, and a little less mental clutter.</p></div><span class="task-count" id="taskCount">0 open</span></div>
 <div class="task-create panel"><div class="task-create-icon"><svg viewbox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></svg></div><input id="newTaskInput" onkeydown="if(event.key==='Enter')addTaskFromField()" placeholder="What would you like to get done?"/><select aria-label="Task priority" id="newTaskPriority"><option value="Normal">Normal</option><option value="High">High priority</option><option value="Urgent">Urgent</option><option value="Low">Low priority</option></select><input type="date" id="newTaskDueDate" aria-label="Task deadline" title="Task deadline"/><button class="softbtn primary" onclick="addTaskFromField()">Add task</button></div>
 <div class="panel aries-scan-panel" id="ariesTaskScanner" hidden><div class="aries-scan-head"><div><span class="eyebrow">ARIES · INBOX INTELLIGENCE</span><h3>Email actions detected by Aries</h3><p>Aries reads new mail, understands deadlines like “by 5 pm Friday” or “12 Nov”, and adds clear tasks for you straight into Upcoming tasks &amp; deadlines. Anything uncertain waits here for your review. Email replies always require your approval.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="softbtn" id="ariesHealthButton" onclick="testAriesConnection()">Test Aries connection</button><button type="button" class="softbtn" onclick="rescanAriesMail()">Rescan all</button><button type="button" class="softbtn primary" id="ariesAiScanButton" onclick="scanAriesInboxWithAI()">✦ Smart scan with Aries</button></div></div><div id="ariesAiScanStatus" class="aries-task-empty" aria-live="polite">Aries scans each new message once, so rescans are fast. Attachment contents are not read, and email replies are never sent without your approval.</div><div class="aries-ai-auto-row"><label><input id="ariesAutoScanInbox" type="checkbox"><span><strong>Automatically scan new mail and add tasks</strong><small>After every sync Aries checks new messages and adds clear tasks and deadlines that are meant for you. Uncertain items stay in the review list. You can undo any task with “Not a task” in the planner.</small></span></label><span class="aries-auto-tag">SMART · ON-DEVICE</span></div><div id="ariesTaskSuggestions" class="aries-task-suggestions"></div></div>
-<div class="task-toolbar"><div class="task-tabs"><button class="selected" data-task-filter="all" onclick="setTaskFilter('all')">All tasks</button><button data-task-filter="open" onclick="setTaskFilter('open')">To do</button><button data-task-filter="done" onclick="setTaskFilter('done')">Completed</button></div><span class="task-helper">Tip: tell your assistant “add a task…”</span></div>
+<div class="task-toolbar"><div class="task-tabs"><button class="selected" data-task-filter="all" onclick="setTaskFilter('all')">All tasks</button><button data-task-filter="open" onclick="setTaskFilter('open')">To do</button><button data-task-filter="done" onclick="setTaskFilter('done')">Completed</button><button data-task-filter="ignored" onclick="setTaskFilter('ignored')">Ignored</button></div><span class="task-helper">Tip: tell your assistant “add a task…”</span></div>
 <div class="panel task-list-panel"><div class="task-list" id="taskList"></div></div>
 </section>
 <section class="page" id="accounts">
@@ -1375,8 +1374,8 @@ window.openTaskSourceEmail=async function(id,accountId){const key=String(id||"")
 document.addEventListener('click',event=>{const source=event.target.closest('[data-open-task-mail]');if(source){event.preventDefault();window.openTaskSourceEmail(source.dataset.sourceMailId,source.dataset.sourceAccountId);}});
 function renderTasks(){
  const list=document.getElementById("taskList");if(!list)return;
- let shown=tasks.filter(t=>taskFilter==="all"||(taskFilter==="open"&&!t.done)||(taskFilter==="done"&&t.done));
- document.getElementById("taskCount").textContent=tasks.filter(t=>!t.done).length+" open";
+ let shown=tasks.filter(t=>taskFilter==="ignored"?!!t.ignored:!t.ignored&&(taskFilter==="all"||(taskFilter==="open"&&!t.done)||(taskFilter==="done"&&t.done)));
+ document.getElementById("taskCount").textContent=tasks.filter(t=>!t.done&&!t.ignored).length+" open";
  list.innerHTML=shown.length?shown.map(t=>{
   const id=safeText(t.id),dueVal=(t.dueAt?new Date(t.dueAt):(/^\d{4}-\d{2}-\d{2}$/.test(String(t.due||''))?new Date(t.due+'T12:00:00'):null));
   const dueInput=dueVal&&!Number.isNaN(dueVal.getTime())?`${dueVal.getFullYear()}-${String(dueVal.getMonth()+1).padStart(2,'0')}-${String(dueVal.getDate()).padStart(2,'0')}`:'';
@@ -1390,16 +1389,16 @@ function renderTasks(){
   </section>`:'';
   return `<div class="task-row ${t.done?"completed":""}" data-task-row="${id}">
    <input class="task-check" type="checkbox" ${t.done?"checked":""} aria-label="Complete ${safeText(t.title)}" data-task-id="${id}" onchange="toggleTask(this.dataset.taskId)">
-   <div class="task-copy"><strong>${safeText(t.title)}</strong><small>${safeText(t.due||'No due date')} · ${hasEmailSource?'Email-generated task':'Personal task'}</small>
-    <div class="task-row-tools"><input type="date" class="task-date-picker" id="task-date-${id}" value="${dueInput}" aria-label="New task deadline" title="Choose a new deadline"><button type="button" class="task-date-button" data-task-id="${id}" onclick="changeTaskDeadline(this.dataset.taskId,document.getElementById('task-date-'+this.dataset.taskId).value)">Change date</button><select class="task-priority-picker" aria-label="Change task priority" data-task-id="${id}" onchange="changeTaskPriority(this.dataset.taskId,this.value)"><option value="low" ${p==='low'?'selected':''}>Low</option><option value="normal" ${p==='normal'?'selected':''}>Normal</option><option value="high" ${p==='high'?'selected':''}>High</option><option value="urgent" ${p==='urgent'?'selected':''}>Urgent</option></select></div>
+   <div class="task-copy"><strong>${safeText(t.title)}</strong><small>${safeText(t.due||'No due date')} · ${hasEmailSource?'AUTO · CREATED BY ARIES':'CREATED BY ME'}</small>
+    <div class="task-row-tools"><input type="date" class="task-date-picker" id="task-date-${id}" value="${dueInput}" aria-label="New task deadline" title="Choose a new deadline"><button type="button" class="task-date-button" data-task-id="${id}" onclick="changeTaskDeadline(this.dataset.taskId,document.getElementById('task-date-'+this.dataset.taskId).value)">Change date</button><select class="task-priority-picker" aria-label="Change task priority" data-task-id="${id}" onchange="changeTaskPriority(this.dataset.taskId,this.value)"><option value="low" ${p==='low'?'selected':''}>Low</option><option value="normal" ${p==='normal'?'selected':''}>Normal</option><option value="high" ${p==='high'?'selected':''}>High</option><option value="urgent" ${p==='urgent'?'selected':''}>Urgent</option></select><button type="button" class="task-ignore-button" data-task-id="${id}" onclick="ignoreTaskFromAries(this.dataset.taskId)">Ignore</button></div>
     ${sourceView}
-   </div><span class="priority ${p}">${safeText(t.priority||'Normal')}</span><button class="task-delete" data-task-id="${id}" onclick="deleteTask(this.dataset.taskId)" title="Delete task" aria-label="Delete task">×</button>
+   </div><span class="priority ${p}">${safeText(t.priority||'Normal')}</span>
   </div>`;
- }).join(""):`<div class="task-empty">${taskFilter==="done"?"No completed tasks yet.":"Your list is clear. Add a task or ask your assistant to capture one."}</div>`;
+ }).join(""):`<div class="task-empty">${taskFilter==="done"?"No completed tasks yet.":taskFilter==="ignored"?"No ignored tasks.": "Your list is clear. Add a task or ask your assistant to capture one."}</div>`;
  renderAssistantDay();
 }
 function setTaskFilter(filter){taskFilter=filter;document.querySelectorAll("[data-task-filter]").forEach(b=>b.classList.toggle("selected",b.dataset.taskFilter===filter));renderTasks()}
-function toggleTask(id){const t=tasks.find(x=>String(x.id)===String(id));if(t){t.done=!t.done;saveLocalState();renderTasks();toast(t.done?"Task completed":"Task moved back to to-do")}}
+async function toggleTask(id){const t=tasks.find(x=>String(x.id)===String(id));if(!t)return;const previous={done:t.done,status:t.status};t.done=!t.done;t.status=t.done?"completed":"open";saveLocalState();renderTasks();window.renderAriesTaskCalendar?.();window.renderExecutiveDeck?.();try{const saved=await window.onespaceCloud?.saveTask?.(t);if(saved)t.id=saved;window.renderExecutiveDeck?.();toast(t.done?"Task marked completed":"Task moved back to to-do")}catch(error){t.done=previous.done;t.status=previous.status;saveLocalState();renderTasks();window.renderAriesTaskCalendar?.();window.renderExecutiveDeck?.();toast("Could not save task status: "+(error.message||"cloud error"))}}
 function deleteTask(id){tasks=tasks.filter(t=>String(t.id)!==String(id));saveLocalState();renderTasks();toast("Task removed")}
 function createTask(title,priority="Normal",due="Today"){const clean=title.trim().replace(/[.!?]+$/,'');if(!clean)return null;const task={id:Date.now()+Math.floor(Math.random()*1000),title:clean,due,priority,done:false};tasks.unshift(task);saveLocalState();renderTasks();return task;}
 async function addTaskFromField(){const input=document.getElementById("newTaskInput"),title=input.value.trim(),dueInput=document.getElementById("newTaskDueDate"),due=dueInput?.value||"Today";if(!title){toast("Write a task first");return}const task=createTask(title,document.getElementById("newTaskPriority").value,due);input.value="";if(dueInput)dueInput.value="";try{const id=await window.onespaceCloud?.saveTask?.(task);if(id)task.id=id;await window.onespaceCloud?.logAriesAction?.({action_type:'task_created',action_label:'Created task: '+task.title,target_type:'task',target_id:String(task.id),status:'succeeded',details:{priority:task.priority,due:task.due}});toast("Task saved to your OneSpace account")}catch(error){toast("Task saved on this device; cloud save needs attention: "+(error.message||'unknown error'))}renderTasks();}
@@ -1571,7 +1570,7 @@ function createTask(title,priority='Normal',due='Today'){let raw=title.trim(),m,
   if(/!|\burgent\b|\basap\b/i.test(raw)){priority='High';raw=raw.replace(/!+|\burgent\b|\basap\b/ig,'')}
   const clean=raw.replace(/\s+/g,' ').trim().replace(/[.!?,]+$/,'');if(!clean)return null;
   if(at)due=(at.toDateString()===new Date().toDateString()?'Today ':'Tomorrow ')+at.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
-  const task={id:Date.now()+Math.floor(Math.random()*1000),title:clean[0].toUpperCase()+clean.slice(1),due,priority,done:false,dueAt:at?at.toISOString():null};tasks.unshift(task);saveLocalState();renderTasks();return task}
+  const task={id:Date.now()+Math.floor(Math.random()*1000),title:clean[0].toUpperCase()+clean.slice(1),due,priority,done:false,ignored:false,dueAt:at?at.toISOString():null};tasks.unshift(task);saveLocalState();renderTasks();return task}
 window.createTask=createTask;
 function checkTasks(){if(!prefs.taskReminders)return;const now=Date.now();
   tasks.forEach(t=>{if(t.done||!t.dueAt)return;const m=(now-new Date(t.dueAt))/6e4;if(m>=0&&m<60)fireOnce('due|'+t.id,()=>raiseAlert('Task due',`Reminder. ${t.title} is due now.`))});
@@ -3558,13 +3557,13 @@ body:not(.dark):not([data-skin]){--accent:#8f6b58;--accent-strong:#765341;--acce
  });
 })();
 </script>
-<script src="onespace-supabase-data.js?v=37.0"></script>
+<script src="onespace-supabase-data.js?v=38.0"></script>
 <script src="scheduled-tasks.js"></script>
 <script src="aries-v21-smart.js?v=21.0"></script>
-<script src="aries-intelligence.js?v=37.0"></script>
+<script src="aries-intelligence.js?v=38.0"></script>
 <script src="aries-personalization.js"></script>
 <script src="aries-face-auth.js"></script>
-<script src="aries-v18-task-calendar.js?v=37.0"></script>
+<script src="aries-v18-task-calendar.js?v=38.0"></script>
 
 <style id="aries-v18-task-calendar-base">
 .aries-journal-actions{flex-wrap:wrap}.task-create #newTaskDueDate{max-width:145px;min-width:130px;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--soft-ink);font-size:11px}
@@ -3668,16 +3667,16 @@ body:not(.dark):not([data-skin]){--accent:#8f6b58;--accent-strong:#765341;--acce
 @media(max-width:620px){.aries-task-calendar-panel{padding:14px 11px}.aries-task-calendar-head{display:block}.aries-task-calendar-tools{justify-content:flex-start;margin-top:12px}.aries-task-calendar-summary{gap:5px}.aries-task-calendar-summary button{padding:8px}.aries-task-calendar-summary strong{font-size:16px}.aries-task-calendar-summary small{font-size:10px}.aries-task-calendar-main{padding:6px}.aries-task-weekdays,.aries-task-calendar-grid{gap:3px}.aries-task-day-cell{min-height:58px;padding:4px 3px;gap:3px}.aries-task-day-chip{font-size:10px;padding:2px}.aries-task-day-number strong{font-size:11px}.aries-task-day-number small{display:none}.aries-task-calendar-legend{gap:7px}.calendar-heat-note{margin-left:0}.aries-task-day-list{grid-template-columns:1fr}}
 </style>
 
-<script src="onespace-v19-executive.js?v=19.0" defer></script>
+<script src="onespace-v19-executive.js?v=38.0" defer></script>
 <link rel="stylesheet" href="onespace-v20-premium.css?v=20.1"/>
-<link rel="stylesheet" href="onespace-v21-glass.css?v=21.0"/>
-<script src="onespace-v20-live.js?v=20.1" defer></script>
-<script src="aries-v21-wake.js?v=21.0" defer></script>
+<link rel="stylesheet" href="onespace-v21-glass.css?v=38.0"/>
+<script src="onespace-v20-live.js?v=38.0" defer></script>
+<script src="aries-v21-wake.js?v=38.0" defer></script>
 <link rel="stylesheet" href="onespace-v22-overview.css?v=22.0"/>
 <link rel="stylesheet" href="onespace-v31-theme.css?v=31.0"/>
 <link rel="stylesheet" href="onespace-v32-data-integrity.css?v=32.0"/>
 <link rel="stylesheet" href="onespace-v33-task-notifications.css?v=33.0"/>
-<link rel="stylesheet" href="onespace-v37-single-mailbox.css?v=37.0"/>
+<link rel="stylesheet" href="onespace-v37-single-mailbox.css?v=38.0"/>
 <script src="onespace-v22-mail.js?v=32.0" defer></script>
 <script src="aries-chrome-audio.js?v=31.0" defer></script>
 <script id="onespace-v30-intro-controller">(()=>{const el=document.getElementById('onespaceBrandIntro');if(!el)return;const reduce=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;const finish=()=>{el.classList.add('is-leaving');setTimeout(()=>el.remove(),reduce?0:520)};window.addEventListener('load',()=>setTimeout(finish,reduce?150:1750),{once:true});setTimeout(finish,4200);})();</script>

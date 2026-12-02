@@ -21,6 +21,34 @@
   };
   const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   const isDone = (t) => !!(t?.done || t?.status === 'completed');
+  const isIgnoredTask = (t) => !!t?.ignored || /^Ignored:\s*(?:true|yes|1)\s*$/mi.test(String(t?.description||''));
+  const isAriesTask = (t) => !!(t?.ariesAdded || String(t?.source||'').toLowerCase()==='aries-mail' || /^Created from email:/i.test(String(t?.description||'')));
+  let activeUserId = 'local', ignoredMailIds = new Set(), ceoTaskFilter = 'all';
+  const ignoredMailStorageKey = (uid) => `onespaceExecIgnoredMail:${uid || 'local'}`;
+  function loadIgnoredMail(uid) {
+    activeUserId = String(uid || 'local');
+    try { ignoredMailIds = new Set(JSON.parse(localStorage.getItem(ignoredMailStorageKey(activeUserId)) || '[]').map(String)); }
+    catch (_) { ignoredMailIds = new Set(); }
+  }
+  function persistIgnoredMail() {
+    try { localStorage.setItem(ignoredMailStorageKey(activeUserId), JSON.stringify([...ignoredMailIds].slice(-2000))); } catch (_) {}
+  }
+  function mailKey(m) { return String(m?.id || m?.providerMessageId || m?.messageId || ''); }
+  function isOutgoingMail(m) { return !!m?.outbound || ['sent','draft','drafts','spam','trash'].includes(String(m?.folder||'').toLowerCase()); }
+  function isSentMail(m) { return !!m?.outbound || String(m?.folder||'').toLowerCase() === 'sent'; }
+  function mailTime(m) { return Number(m?.ts) || Date.parse(m?.receivedAt || m?.received_at || m?.date || '') || 0; }
+  function hasReply(mail, rows) {
+    const thread = String(mail?.threadId || mail?.thread_id || '');
+    if (!thread) return false;
+    return rows.some(other => isSentMail(other) && String(other?.threadId || other?.thread_id || '') === thread &&
+      (!mail.accountId || !other.accountId || String(mail.accountId) === String(other.accountId)) &&
+      (!mailTime(mail) || !mailTime(other) || mailTime(other) >= mailTime(mail)));
+  }
+  function isPersonMail(mail) {
+    const address = String(mail?.email || mail?.sender_email || '').toLowerCase();
+    const label = String(mail?.name || mail?.sender_name || '').toLowerCase();
+    return !/(no[-_.]?reply|do[-_.]?not[-_.]?reply|mailer-daemon|postmaster|notifications?|newsletter|automated|alerts?@)/i.test(address+' '+label);
+  }
   const weight = (t) => ({urgent:4,high:3,normal:2,low:1}[String(t?.priority||'normal').toLowerCase()] || 2);
   const ensureBoss = (value) => {
     let text = String(value ?? '').trim();
@@ -74,16 +102,37 @@
       <div class="ceo-deck-side">
         <div class="ceo-side-head"><span>ATTENTION RADAR</span><span id="ceoRadarCount">0 ITEMS</span></div>
         <div class="ceo-radar-list" id="ceoRadarList"><div class="ceo-radar-empty">Your priority radar is loading…</div></div>
+        <div class="ceo-received-mail-panel">
+          <div class="ceo-side-head"><span>RECEIVED MAIL · FOLLOW-UP</span><span id="ceoPendingMailCount">0 PENDING</span></div>
+          <div class="ceo-received-mail-list" id="ceoReceivedMailList"><div class="ceo-radar-empty">No mail follow-ups.</div></div>
+          <small class="ceo-mail-policy">Aries never sends a reply automatically. Reply opens a draft for your review; Ignore stops reminders but keeps the message in your inbox.</small>
+        </div>
         <div class="ceo-deck-foot"><span><i></i> PRIVATE WORKSPACE</span><span id="ceoLastRefresh">LIVE DATA</span></div>
+      </div>
+      <div class="ceo-task-control-panel">
+        <div class="ceo-task-panel-head">
+          <div><span>YOUR TASKS</span><strong>Task control</strong><small>Aries-created and personally created tasks · completed items stay here until ignored</small></div>
+          <div class="ceo-task-tabs" role="group" aria-label="Filter executive tasks">
+            <button type="button" class="is-active" data-ceo-task-filter="all">All</button>
+            <button type="button" data-ceo-task-filter="open">To do</button>
+            <button type="button" data-ceo-task-filter="done">Completed</button>
+          </div>
+        </div>
+        <div class="ceo-task-control-list" id="ceoTaskControlList"><div class="ceo-radar-empty">Loading your tasks…</div></div>
       </div>
       <div class="ceo-metric-strip">
         <div><small>OPEN TASKS</small><strong id="ceoOpenTasks">—</strong><span id="ceoTaskSub">Your active workload</span></div>
         <div><small>UNREAD MAIL</small><strong id="ceoUnreadMail">—</strong><span id="ceoMailSub">Across connected inboxes</span></div>
         <div><small>TODAY’S MEETINGS</small><strong id="ceoTodayEvents">—</strong><span id="ceoEventSub">Calendar commitments</span></div>
-        <div><small>GOOGLE ACCOUNTS</small><strong id="ceoGoogleAccounts">—</strong><span>Up to four accounts unified</span></div>
+        <div><small>ACTIVE MAILBOX</small><strong id="ceoGoogleAccounts">—</strong><span>Single selected mailbox</span></div>
       </div>`;
     welcome.insertAdjacentElement('afterend', deck);
     deck.querySelectorAll('[data-ceo-action]').forEach(button => button.addEventListener('click', () => runDeckAction(button.dataset.ceoAction)));
+    deck.querySelectorAll('[data-ceo-task-filter]').forEach(button => button.addEventListener('click', () => {
+      ceoTaskFilter = button.dataset.ceoTaskFilter;
+      deck.querySelectorAll('[data-ceo-task-filter]').forEach(b => b.classList.toggle('is-active', b === button));
+      renderExecutiveTaskList(snapshot());
+    }));
     renderExecutiveDeck();
   }
   function runDeckAction(action) {
@@ -107,11 +156,116 @@
       }).catch(error => window.toast?.(`Boss, sync failed: ${error.message}`)).finally(() => { if (button) button.disabled = false; });
     }
   }
+  function renderExecutiveTaskList(data) {
+    const host = $('ceoTaskControlList');
+    if (!host) return;
+    const all = (data.tasks || []).filter(t => !isIgnoredTask(t));
+    let rows = all.filter(t => ceoTaskFilter === 'open' ? !isDone(t) : ceoTaskFilter === 'done' ? isDone(t) : true);
+    rows = rows.sort((a,b) => {
+      const ad = dateOf(a)?.getTime() ?? Infinity, bd = dateOf(b)?.getTime() ?? Infinity;
+      return ad - bd || (isDone(a) === isDone(b) ? 0 : isDone(a) ? 1 : -1);
+    });
+    host.innerHTML = rows.length ? rows.slice(0,12).map(t => {
+      const due = dateOf(t);
+      const dueLabel = due ? due.toLocaleDateString([], {weekday:'short',month:'short',day:'numeric',year:'numeric'}) : (t.due || 'No deadline');
+      const id = safe(t.id), done = isDone(t), auto = isAriesTask(t);
+      return `<article class="ceo-task-control-row" data-ceo-task-row="${id}">
+        <span class="ceo-task-check ${done?'is-done':''}">${done?'✓':'•'}</span>
+        <div class="ceo-task-control-copy"><strong>${safe(t.title || 'Untitled task')}</strong><small>${safe(dueLabel)} · ${auto?'AUTO · ARIES':'CREATED BY YOU'}${done?' · COMPLETED':''}</small></div>
+        <div class="ceo-task-control-actions">${done?'<span class="ceo-completed-label">Completed</span>':`<button type="button" class="ceo-task-complete" data-ceo-task-complete="${id}">Completed</button>`}<button type="button" class="ceo-task-ignore" data-ceo-task-ignore="${id}">Ignore</button></div>
+      </article>`;
+    }).join('') : `<div class="ceo-radar-empty">${ceoTaskFilter==='done'?'No completed tasks yet.':'No tasks to show. Add a task or let Aries capture one from your inbox.'}</div>`;
+    host.querySelectorAll('[data-ceo-task-complete]').forEach(button => button.addEventListener('click', () => window.completeTaskFromAries?.(button.dataset.ceoTaskComplete)));
+    host.querySelectorAll('[data-ceo-task-ignore]').forEach(button => button.addEventListener('click', () => window.ignoreTaskFromAries?.(button.dataset.ceoTaskIgnore)));
+  }
+
+  function renderReceivedMail(data) {
+    const host = $('ceoReceivedMailList');
+    if (!host) return;
+    const pending = (data.emails || [])
+      .filter(m => !isOutgoingMail(m) && !m.trashed && !m.archived &&
+        !['trash','spam','archive'].includes(String(m.folder||'inbox').toLowerCase()) &&
+        isPersonMail(m) && !ignoredMailIds.has(mailKey(m)) && !hasReply(m, data.emails || []))
+      .sort((a,b) => mailTime(b) - mailTime(a))
+      .slice(0,5);
+    const count = $('ceoPendingMailCount');
+    if (count) count.textContent = `${pending.length} PENDING`;
+    host.innerHTML = pending.length ? pending.map(m => {
+      const id = safe(mailKey(m));
+      const received = mailTime(m) ? new Date(mailTime(m)).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}) : 'Recently received';
+      const sender = m.name || m.email || 'Unknown sender';
+      return `<article class="ceo-received-mail-row" data-ceo-mail-row="${id}">
+        <div class="ceo-received-mail-copy"><strong>${safe(sender)}</strong><small>${safe(m.subject || '(no subject)')}</small><span>${safe(m.snippet || 'No preview available')} · ${safe(received)}</span></div>
+        <div class="ceo-received-mail-actions"><button type="button" class="ceo-mail-reply" data-ceo-mail-reply="${id}">Reply</button><button type="button" class="ceo-mail-ignore" data-ceo-mail-ignore="${id}">Ignore</button></div>
+      </article>`;
+    }).join('') : '<div class="ceo-radar-empty">No person-to-person email is waiting for a reply. New messages will appear here.</div>';
+    host.querySelectorAll('[data-ceo-mail-reply]').forEach(button => button.addEventListener('click', () => {
+      const id = button.dataset.ceoMailReply;
+      if (typeof window.replyToMail === 'function') window.replyToMail(id);
+      else { window.openMail?.(id); window.toast?.('Open the message and choose Reply.'); }
+    }));
+    host.querySelectorAll('[data-ceo-mail-ignore]').forEach(button => button.addEventListener('click', () => window.ignoreExecutiveMail?.(button.dataset.ceoMailIgnore)));
+  }
+
+  window.ignoreExecutiveMail = function(id) {
+    const key = String(id || '');
+    if (!key) return;
+    ignoredMailIds.add(key); persistIgnoredMail();
+    renderReceivedMail(snapshot());
+    window.toast?.('Ignored for follow-up. The email remains in your inbox.');
+  };
+  window.isExecutiveMailIgnored = id => ignoredMailIds.has(String(id || ''));
+
+  // Completed tasks remain visible in the Executive Command panel until explicitly ignored.
+  window.completeTaskFromAries = async function(id) {
+    const list = typeof tasks !== 'undefined' && Array.isArray(tasks) ? tasks : [];
+    const task = list.find(t => String(t.id) === String(id));
+    if (!task) return false;
+    if (isDone(task)) return true;
+    const previous = {done:task.done,status:task.status};
+    task.done = true; task.status = 'completed';
+    try {
+      const saved = await window.onespaceCloud?.saveTask?.(task);
+      if (saved) task.id = saved;
+      await window.onespaceCloud?.logAriesAction?.({action_type:'task_completed',action_label:'Completed: '+task.title,target_type:'task',target_id:String(task.id),status:'succeeded'});
+      window.saveLocalState?.(); window.renderTasks?.(); window.renderAriesTaskCalendar?.(); renderExecutiveDeck();
+      window.toast?.('Task marked completed. It stays in your task history until you ignore it.');
+      return true;
+    } catch (error) {
+      task.done = previous.done; task.status = previous.status;
+      window.renderTasks?.(); renderExecutiveDeck();
+      window.toast?.('Could not save task completion: '+(error.message||'cloud error'));
+      return false;
+    }
+  };
+  window.ignoreTaskFromAries = async function(id) {
+    const list = typeof tasks !== 'undefined' && Array.isArray(tasks) ? tasks : [];
+    const task = list.find(t => String(t.id) === String(id));
+    if (!task) return false;
+    const previous = {ignored:task.ignored,description:task.description};
+    task.ignored = true;
+    const description = String(task.description || '');
+    task.description = /^Ignored:\s*(?:true|yes|1)\s*$/mi.test(description) ? description : (description ? description+'\n' : '')+'Ignored: true';
+    try {
+      const saved = await window.onespaceCloud?.saveTask?.(task);
+      if (saved) task.id = saved;
+      await window.onespaceCloud?.logAriesAction?.({action_type:'task_ignored',action_label:'Ignored: '+task.title,target_type:'task',target_id:String(task.id),status:'succeeded'});
+      window.saveLocalState?.(); window.renderTasks?.(); window.renderAriesTaskCalendar?.(); renderExecutiveDeck();
+      window.toast?.('Task ignored. It remains saved in the Ignored view.');
+      return true;
+    } catch (error) {
+      task.ignored = previous.ignored; task.description = previous.description;
+      window.renderTasks?.(); renderExecutiveDeck();
+      window.toast?.('Could not save ignore state: '+(error.message||'cloud error'));
+      return false;
+    }
+  };
+
   function renderExecutiveDeck() {
     const deck = $('ceoCommandDeck');
     if (!deck) return;
     const data = snapshot(), now = new Date(), today = dayKey(now);
-    const open = data.tasks.filter(t => !isDone(t));
+    const open = data.tasks.filter(t => !isDone(t) && !isIgnoredTask(t));
     const unread = data.emails.filter(m => (m.unread || m.is_read === false) && !m.outbound && (m.folder||'inbox') === 'inbox');
     const todayEvents = data.events.filter(e => {
       const d = e.startsAtISO ? new Date(e.startsAtISO) : e.dateISO ? new Date(e.dateISO+'T00:00:00') : null;
@@ -132,11 +286,13 @@
     const summary=$('ceoExecutiveSummary');
     if(summary)summary.textContent=open.length ? `You have ${open.length} open tasks, ${unread.length} unread emails and ${todayEvents.length} meetings today. Here is what needs your attention.` : `Your task list is clear. You have ${unread.length} unread emails and ${todayEvents.length} meetings today.`;
     const set=(id,value)=>{const e=$(id);if(e)e.textContent=value;};
-    set('ceoOpenTasks',open.length);set('ceoUnreadMail',unread.length);set('ceoTodayEvents',todayEvents.length);set('ceoGoogleAccounts',data.accounts.length);
-    set('ceoTaskSub',`${urgentTasks.length} high or urgent`);set('ceoMailSub',`${importantMail.length} marked or detected important`);set('ceoEventSub',todayEvents.length?'Across connected calendars':'No meetings scheduled');
+    set('ceoOpenTasks',open.length);set('ceoUnreadMail',unread.length);set('ceoTodayEvents',todayEvents.length);set('ceoGoogleAccounts',data.accounts.length ? 1 : 0);
+    set('ceoTaskSub',`${urgentTasks.length} high or urgent`);set('ceoMailSub',`${importantMail.length} marked or detected important`);set('ceoEventSub',todayEvents.length?'Across your selected calendar':'No meetings scheduled');
     set('ceoRadarCount',`${radar.length} ITEMS`);
     const host=$('ceoRadarList');
     if(host)host.innerHTML=radar.length?radar.slice(0,5).map(item=>`<button type="button" class="ceo-radar-item ${item.tone}" data-radar-type="${item.type}" data-radar-id="${safe(String(item.id||''))}" data-source-mail-id="${safe(String(item.sourceMailId||''))}" data-source-account-id="${safe(String(item.sourceMailAccountId||''))}"><span class="ceo-radar-icon">${item.type==='task'?'✓':'✉'}</span><span><b>${safe(item.label)}</b><small>${safe(item.meta)}</small></span><i>↗</i></button>`).join(''):'<div class="ceo-radar-empty">No urgent items. Your attention is clear.</div>';
+    renderExecutiveTaskList(data);
+    renderReceivedMail(data);
     host?.querySelectorAll('[data-radar-type]').forEach(b=>b.addEventListener('click',()=>{
       const id=b.dataset.radarId;
       if(b.dataset.radarType==='mail'){window.openMail?.(id);return;}
@@ -147,6 +303,8 @@
     }));
     set('ceoLastRefresh',`UPDATED ${now.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}`);
   }
+
+  window.renderExecutiveDeck = renderExecutiveDeck;
 
   // Theme palette: presets can be used in both light and dark modes.
   const themeLabels = {
@@ -235,6 +393,7 @@
     const storageKey=`onespaceV19Known:${userId}`;
     if(userId!==baselineUser) {
       baselineUser=userId;
+      loadIgnoredMail(userId);
       try {
         const saved=JSON.parse(localStorage.getItem(storageKey)||'null');
         knownMail=new Set(saved?.mail||[]);
@@ -247,7 +406,7 @@
       return;
     }
     const newMail=data.emails.filter(m=>m.id&&!knownMail.has(String(m.id))&&!m.outbound&&(m.folder||'inbox')==='inbox');
-    const newTasks=data.tasks.filter(t=>t.id&&!knownTasks.has(String(t.id))&&!isDone(t));
+    const newTasks=data.tasks.filter(t=>t.id&&!knownTasks.has(String(t.id))&&!isDone(t)&&!isIgnoredTask(t));
     data.emails.forEach(m=>{if(m.id)knownMail.add(String(m.id));});
     data.tasks.forEach(t=>{if(t.id)knownTasks.add(String(t.id));});
     try{localStorage.setItem(storageKey,JSON.stringify({mail:[...knownMail].slice(-1500),tasks:[...knownTasks].slice(-1500)}));}catch(_){}
@@ -287,6 +446,7 @@
   }
 
   function install() {
+    loadIgnoredMail('local');
     insertExecutiveDeck();
     addThemePalette();
     configureWakeSetting();
@@ -328,6 +488,7 @@
     }
     window.addEventListener('onespace:data-loaded',processNewData);
     window.addEventListener('onespace:google-auto-synced',()=>{renderExecutiveDeck();renderAccountHub();refreshAccountFilters();});
+    window.addEventListener('onespace:aries-reply-sent',()=>setTimeout(()=>renderReceivedMail(snapshot()),500));
     if(window.getOneSpaceSnapshot) {
       const current=snapshot();
       if(current.accounts?.length || current.tasks?.length || current.emails?.length) {

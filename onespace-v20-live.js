@@ -21,14 +21,12 @@
   function balance() {
     const L = document.querySelector('#overview .leftcol'), R = document.querySelector('#overview .rightcol');
     if (!L || !R) return false;
-    const mail = document.querySelector('#overview .overview-mail-intelligence');
     const attn = document.querySelector('#overview .priority-mail-panel');
     const next = document.querySelector('#overview .up-wrap');
     const notes = $('dailyNotesPanel');
-    if (!(mail && attn && next && notes)) return false;
-    // left: what needs action; right: time + reflection
+    if (!(attn && next && notes)) return false;
+    // left: mail follow-ups; right: time + reflection. The old mail-categories panel has been removed.
     if (L.firstElementChild !== attn) L.prepend(attn);
-    if (mail.parentElement !== L) L.append(mail);
     if (next.parentElement !== R) R.prepend(next);
     if (notes.parentElement !== R) R.append(notes);
     return true;
