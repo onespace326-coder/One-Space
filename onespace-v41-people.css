@@ -1,0 +1,41 @@
+/* OneSpace V41 — People scan, Seen button, review chip */
+.ceo-pane-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ceo-scan-btn{border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));background:var(--surface);color:var(--accent);border-radius:999px;padding:5px 11px;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap}
+.ceo-scan-btn:hover,.ceo-scan-btn:focus-visible{background:var(--accent-soft)}
+.ceo-received-mail-actions .ceo-mail-seen{background:var(--surface);border:1px solid var(--line);color:var(--soft-ink)}
+.ceo-received-mail-actions .ceo-mail-seen:hover{border-color:var(--accent);color:var(--accent)}
+.ceo-review-chip{margin-top:8px}
+.ceo-late{color:#cf625c;font-weight:900;letter-spacing:.02em}
+
+.osp-overlay{position:fixed;inset:0;z-index:9000;background:rgba(10,12,18,.55);display:flex;align-items:center;justify-content:center;padding:18px}
+.osp-sheet{width:min(760px,100%);max-height:min(86vh,100%);display:flex;flex-direction:column;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:18px;box-shadow:0 24px 70px rgba(0,0,0,.35);overflow:hidden}
+.osp-sheet>header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid var(--line)}
+.osp-sheet>header>div:first-child{display:grid;gap:2px}
+.osp-kick{font-size:10px;font-weight:900;letter-spacing:.1em;color:var(--accent)}
+.osp-sheet>header strong{font-size:17px;letter-spacing:-.02em}
+.osp-when{font-size:11px;color:var(--muted)}
+.osp-head-act{display:flex;gap:8px;align-items:center}
+.osp-x{width:32px;height:32px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;font-size:14px}
+.osp-body{padding:14px 18px 18px;overflow:auto;display:grid;gap:10px;align-content:start}
+.osp-sum{margin:0;font-size:13px;line-height:1.5;color:var(--ink)}
+.osp-ai{margin:0;font-size:12px;color:var(--muted)}
+.osp-tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:8px}
+.osp-tabs button{border:1px solid var(--line);background:var(--surface);color:var(--soft-ink);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer}
+.osp-tabs button.is-on{background:var(--accent-soft);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.osp-tabs i{font-style:normal;font-weight:900;margin-left:4px}
+.osp-list{display:grid;gap:8px}
+.osp-row{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:10px}
+.osp-av{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:900}
+.osp-copy{display:grid;gap:2px;min-width:0}
+.osp-copy strong{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.osp-copy small,.osp-copy em{font-size:11px;color:var(--muted);font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.osp-copy span{font-size:12px;color:var(--soft-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.osp-act{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.osp-btn{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:9px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap}
+.osp-btn.ok{border-color:color-mix(in srgb,#3aa86b 55%,var(--line));color:#2f8f59}
+.osp-btn.ok:hover{background:#3aa86b;color:#fff}
+.osp-btn:hover{border-color:var(--accent)}
+.osp-btn.ghost{color:var(--muted)}
+.osp-more{border:1px dashed var(--line);background:transparent;color:var(--accent);border-radius:10px;padding:9px;font-size:12px;font-weight:800;cursor:pointer}
+.osp-empty{border:1px dashed var(--line);border-radius:12px;padding:18px;text-align:center;color:var(--muted);font-size:12px}
+@media(max-width:560px){.osp-row{grid-template-columns:34px minmax(0,1fr)}.osp-act{grid-column:1/-1;justify-content:flex-start}}

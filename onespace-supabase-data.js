@@ -163,8 +163,13 @@
             const providerMatches=mappedEmails.filter(m=>String(m.providerMessageId||'')===String(sourceId)&&(!sourceAccountId||String(m.accountId)===String(sourceAccountId)));
             if(providerMatches.length===1)sourceMail=providerMatches[0];
           }
-          // Only show email-derived tasks when the originating email can be verified.
-          if(!sourceMail)return null;
+          // Older tasks must not vanish when their source mail is no longer in the synced mailbox: keep them
+          // until marked completed/ignored, but without a "View email" link (nothing verifiable to open).
+          if(!sourceMail){
+            const line=String(t.description||'').match(/^Created from email:\s*(.+)$/mi)?.[1]||'';
+            const [fromPart,...subjectParts]=line.split(' · ');
+            return {...base,source:'aries-mail',ariesAdded:true,sourceMissing:true,sourceMailId:sourceId,sourceMailInternalId:'',sourceMailAccountId:sourceAccountId||primaryId||'',sourceMailSubject:subjectParts.join(' · ')||'Original email',sourceMailSender:fromPart||'Unknown sender',sourceMailAccountEmail:primaryAccount?.email||'Connected Google account',sourceMailReceivedAt:null};
+          }
           const sourceAccount=connectedRows.find(a=>String(a.id)===String(sourceMail.accountId));
           return {...base,source:'aries-mail',ariesAdded:true,sourceMailId:sourceId,sourceMailInternalId:sourceMail.id,sourceMailAccountId:sourceMail.accountId,sourceMailSubject:sourceMail.subject||'(no subject)',sourceMailSender:sourceMail.name||sourceMail.email||'Unknown sender',sourceMailAccountEmail:sourceAccount?.email||'Connected Google account',sourceMailReceivedAt:sourceMail.receivedAt||null};
         }).filter(Boolean);

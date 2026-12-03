@@ -66,6 +66,8 @@
     return set;
   };
   function isRealPerson(mail, rows) {
+    // V41: the People scan (scored signals + AI second opinion + your own decisions) decides when loaded.
+    if (window.OneSpacePeople) return window.OneSpacePeople.isPerson(mail, rows);
     if (!mail || isOutgoingMail(mail)) return false;
     const address = String(mail.email || mail.sender_email || '').trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return false;
@@ -93,7 +95,7 @@
     const personalLocal = /^[a-z]{2,}([._-][a-z]{1,})?$/i.test(local);
     return personalName && personalLocal;
   }
-  window.isRealPersonMail = (mail) => isRealPerson(mail, snapshot().emails);
+  window.isRealPersonMail = (mail) => isRealPerson(mail, window.OneSpacePeople ? undefined : snapshot().emails);
   const isPersonMail = (mail, rows) => isRealPerson(mail, rows || snapshot().emails);
   const isUnseen = (m) => !!(m?.unread || m?.is_read === false);
   const MAIL_WINDOW_MS = 21 * 24 * 3600 * 1000;
@@ -102,10 +104,11 @@
     const rows = data?.emails || [];
     const base = rows.filter(m => !isOutgoingMail(m) && !m.trashed && !m.archived &&
       !['trash','spam','archive','sent','draft','drafts'].includes(String(m.folder||'inbox').toLowerCase()) &&
-      !ignoredMailIds.has(mailKey(m)) && isPersonMail(m, rows) && !hasReply(m, rows) &&
-      (!mailTime(m) || Date.now() - mailTime(m) <= MAIL_WINDOW_MS));
+      !ignoredMailIds.has(mailKey(m)) && isPersonMail(m, rows) && !hasReply(m, rows));
     const byTime = (a, b) => mailTime(b) - mailTime(a);
-    return { unseen: base.filter(isUnseen).sort(byTime), seenOwed: base.filter(m => !isUnseen(m)).sort(byTime) };
+    // Unseen mail from people stays until you mark it: read it, reply, press Seen or Ignore - however old it is.
+    // Only the "seen but not replied" tracking keeps its 21-day window.
+    return { unseen: base.filter(isUnseen).sort(byTime), seenOwed: base.filter(m => !isUnseen(m) && (!mailTime(m) || Date.now() - mailTime(m) <= MAIL_WINDOW_MS)).sort(byTime) };
   }
   window.getOwedReplies = () => owedReplies(snapshot());
   const weight = (t) => ({urgent:4,high:3,normal:2,low:1}[String(t?.priority||'normal').toLowerCase()] || 2);
@@ -176,9 +179,10 @@
         <section class="ceo-received-mail-panel" aria-label="Received mail from people">
           <div class="ceo-pane-head">
             <div><span class="ceo-pane-kicker">RECEIVED MAIL · REAL PEOPLE</span><strong id="ceoMailHeadline">Waiting for you</strong></div>
-            <span class="ceo-count-pill" id="ceoPendingMailCount">0 NEW</span>
+            <div class="ceo-pane-tools"><button type="button" class="ceo-scan-btn" id="ceoScanPeople" title="Scan your mailbox and decide who is a real person">⌕ Scan people</button><span class="ceo-count-pill" id="ceoPendingMailCount">0 NEW</span></div>
           </div>
           <div class="ceo-received-mail-list" id="ceoReceivedMailList"><div class="ceo-empty">No new messages from people.</div></div>
+          <button type="button" class="ceo-tracking-chip ceo-review-chip" id="ceoReviewChip" hidden></button>
           <button type="button" class="ceo-tracking-chip" id="ceoTrackingChip" hidden></button>
         </section>
       </div>
@@ -190,6 +194,8 @@
       deck.querySelectorAll('[data-ceo-task-filter]').forEach(b => b.classList.toggle('is-active', b === button));
       renderExecutiveTaskList(snapshot());
     }));
+    deck.querySelector('#ceoScanPeople')?.addEventListener('click', () => window.OneSpacePeople ? window.OneSpacePeople.openPanel() : window.toast?.('People scan is not loaded. Refresh OneSpace.'));
+    deck.querySelector('#ceoReviewChip')?.addEventListener('click', () => window.OneSpacePeople?.openPanel());
     deck.querySelector('#ceoTrackingChip')?.addEventListener('click', () => window.ariesRemindOwedReplies?.({force:true}));
     renderExecutiveDeck();
   }
@@ -223,13 +229,14 @@
       const ad = dateOf(a)?.getTime() ?? Infinity, bd = dateOf(b)?.getTime() ?? Infinity;
       return ad - bd || (isDone(a) === isDone(b) ? 0 : isDone(a) ? 1 : -1);
     });
-    host.innerHTML = rows.length ? rows.slice(0,12).map(t => {
+    host.innerHTML = rows.length ? rows.slice(0,300).map(t => {
       const due = dateOf(t);
       const dueLabel = due ? due.toLocaleDateString([], {weekday:'short',month:'short',day:'numeric',year:'numeric'}) : (t.due || 'No deadline');
       const id = safe(t.id), done = isDone(t), auto = isAriesTask(t);
+      const lateDays = !done && due && due.getTime() < Date.now() ? Math.max(1, Math.floor((Date.now() - due.getTime()) / 864e5)) : 0;
       return `<article class="ceo-task-control-row" data-ceo-task-row="${id}">
         <span class="ceo-task-check ${done?'is-done':''}">${done?'✓':'•'}</span>
-        <div class="ceo-task-control-copy"><strong>${safe(t.title || 'Untitled task')}</strong><small>${safe(dueLabel)} · ${auto?'AUTO · ARIES':'CREATED BY YOU'}${done?' · COMPLETED':''}</small></div>
+        <div class="ceo-task-control-copy"><strong>${safe(t.title || 'Untitled task')}</strong><small>${safe(dueLabel)}${lateDays ? ` · <b class="ceo-late">OVERDUE ${lateDays}d</b>` : ''} · ${auto?'AUTO · ARIES':'CREATED BY YOU'}${done?' · COMPLETED':''}</small></div>
         <div class="ceo-task-control-actions">${done?'<span class="ceo-completed-label">Completed</span>':`<button type="button" class="ceo-task-complete" data-ceo-task-complete="${id}">Completed</button>`}<button type="button" class="ceo-task-ignore" data-ceo-task-ignore="${id}">Ignore</button></div>
       </article>`;
     }).join('') : `<div class="ceo-empty">${ceoTaskFilter==='done'?'No completed tasks yet.':'No tasks to show. Add a task or let Aries capture one from your inbox.'}</div>`;
@@ -241,7 +248,10 @@
     const host = $('ceoReceivedMailList');
     if (!host) return;
     const { unseen, seenOwed } = owedReplies(data);
-    const pending = unseen.slice(0, 6);
+    const pending = unseen.slice(0, 200);   // scrolls inside the card; nothing older is dropped
+    const P = window.OneSpacePeople, review = P ? P.needsReview(data?.emails).length : 0;
+    const rv = $('ceoReviewChip');
+    if (rv) { rv.hidden = !review; rv.textContent = review ? `● ${review} sender${review === 1 ? '' : 's'} need your call — is it a person? · Review` : ''; }
     const count = $('ceoPendingMailCount');
     if (count) count.textContent = `${unseen.length} NEW`;
     const headline = $('ceoMailHeadline');
@@ -259,10 +269,11 @@
       return `<article class="ceo-received-mail-row" data-ceo-mail-row="${id}">
         <span class="ceo-mail-avatar" aria-hidden="true">${safe(initials)}</span>
         <div class="ceo-received-mail-copy"><strong>${safe(sender)} <em>${safe(received)}</em></strong><small>${safe(m.subject || '(no subject)')}</small><span>${safe(m.snippet || 'No preview available')}</span></div>
-        <div class="ceo-received-mail-actions"><button type="button" class="ceo-mail-open" data-ceo-mail-open="${id}">Open</button><button type="button" class="ceo-mail-reply" data-ceo-mail-reply="${id}">Reply</button><button type="button" class="ceo-mail-ignore" data-ceo-mail-ignore="${id}">Ignore</button></div>
+        <div class="ceo-received-mail-actions"><button type="button" class="ceo-mail-open" data-ceo-mail-open="${id}">Open</button><button type="button" class="ceo-mail-seen" data-ceo-mail-seen="${id}" title="Mark as seen in Gmail">Seen</button><button type="button" class="ceo-mail-reply" data-ceo-mail-reply="${id}">Reply</button><button type="button" class="ceo-mail-ignore" data-ceo-mail-ignore="${id}">Ignore</button></div>
       </article>`;
     }).join('') : `<div class="ceo-empty">${seenOwed.length ? 'No unseen messages. Seen messages stay with Aries until you reply.' : 'No unseen messages from real people. New ones appear here instantly.'}</div>`;
     host.querySelectorAll('[data-ceo-mail-open]').forEach(button => button.addEventListener('click', () => window.openMail?.(button.dataset.ceoMailOpen)));
+    host.querySelectorAll('[data-ceo-mail-seen]').forEach(button => button.addEventListener('click', () => window.markEmailHandled?.(button.dataset.ceoMailSeen)));
     host.querySelectorAll('[data-ceo-mail-reply]').forEach(button => button.addEventListener('click', () => {
       const id = button.dataset.ceoMailReply;
       if (typeof window.replyToMail === 'function') window.replyToMail(id);
@@ -541,6 +552,7 @@
       window.connectOneSpaceProvider=wrapped;
     }
     window.addEventListener('onespace:data-loaded',processNewData);
+    window.addEventListener('onespace:people-updated',()=>{renderExecutiveDeck();});
     window.addEventListener('onespace:google-auto-synced',()=>{renderExecutiveDeck();renderAccountHub();refreshAccountFilters();});
     window.addEventListener('onespace:aries-reply-sent',()=>setTimeout(()=>renderReceivedMail(snapshot()),500));
     if(window.getOneSpaceSnapshot) {

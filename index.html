@@ -1385,7 +1385,7 @@ function renderTasks(){
    <div class="task-source-email-top"><span class="task-source-email-icon" aria-hidden="true">✉</span><div class="task-source-email-heading"><strong>Created from email</strong><small>${safeText(t.sourceMailAccountEmail||'Connected Google account')}</small></div><span class="task-source-email-tag">EMAIL SOURCE</span></div>
    <strong class="task-source-email-subject">${safeText(t.sourceMailSubject||t.sourceSubject||'Original email')}</strong>
    <small class="task-source-email-meta">From ${safeText(t.sourceMailSender||t.sourceSender||'Unknown sender')}${t.sourceMailReceivedAt?' · '+safeText(new Date(t.sourceMailReceivedAt).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})):''}</small>
-   <button type="button" class="task-source-email-open" data-open-task-mail data-source-mail-id="${safeText(sourceMailId)}" data-source-account-id="${safeText(t.sourceMailAccountId||'')}">View email <span aria-hidden="true">↗</span></button>
+   ${t.sourceMissing?'<small class="task-source-email-meta">The original email is no longer in your synced mailbox. The task stays until you complete or ignore it.</small>':`<button type="button" class="task-source-email-open" data-open-task-mail data-source-mail-id="${safeText(sourceMailId)}" data-source-account-id="${safeText(t.sourceMailAccountId||'')}">View email <span aria-hidden="true">↗</span></button>`}
   </section>`:'';
   return `<div class="task-row ${t.done?"completed":""}" data-task-row="${id}">
    <input class="task-check" type="checkbox" ${t.done?"checked":""} aria-label="Complete ${safeText(t.title)}" data-task-id="${id}" onchange="toggleTask(this.dataset.taskId)">
@@ -3673,7 +3673,9 @@ body:not(.dark):not([data-skin]){--accent:#8f6b58;--accent-strong:#765341;--acce
 @media(max-width:620px){.aries-task-calendar-panel{padding:14px 11px}.aries-task-calendar-head{display:block}.aries-task-calendar-tools{justify-content:flex-start;margin-top:12px}.aries-task-calendar-summary{gap:5px}.aries-task-calendar-summary button{padding:8px}.aries-task-calendar-summary strong{font-size:16px}.aries-task-calendar-summary small{font-size:10px}.aries-task-calendar-main{padding:6px}.aries-task-weekdays,.aries-task-calendar-grid{gap:3px}.aries-task-day-cell{min-height:58px;padding:4px 3px;gap:3px}.aries-task-day-chip{font-size:10px;padding:2px}.aries-task-day-number strong{font-size:11px}.aries-task-day-number small{display:none}.aries-task-calendar-legend{gap:7px}.calendar-heat-note{margin-left:0}.aries-task-day-list{grid-template-columns:1fr}}
 </style>
 
-<script src="onespace-v19-executive.js?v=39.0" defer></script>
+<script src="onespace-v41-people.js?v=41.0" defer></script>
+<script src="onespace-v19-executive.js?v=41.0" defer></script>
+<link rel="stylesheet" href="onespace-v41-people.css?v=41.0"/>
 <link rel="stylesheet" href="onespace-v20-premium.css?v=20.1"/>
 <link rel="stylesheet" href="onespace-v21-glass.css?v=38.0"/>
 <script src="onespace-v20-live.js?v=40.0" defer></script>

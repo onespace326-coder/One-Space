@@ -76,7 +76,7 @@
       const key = mid(m);
       if (window.isExecutiveMailIgnored?.(key)) continue;
       const received = receivedTime(m), age = received ? now - received : 0;
-      if (!received || age < OWED_MIN_AGE || age > OWED_WINDOW || SENSITIVE.test(`${m.subject||''} ${m.snippet||''}`)) continue;
+      if (!received || age < OWED_MIN_AGE || (age > OWED_WINDOW && !isUnseenMail(m)) || SENSITIVE.test(`${m.subject||''} ${m.snippet||''}`)) continue;
       // A real person is waiting. Aries keeps reminding until you reply or press Ignore.
       out.push({ key: `mail-followup:${key}:${owedBucket(m)}`, kind: 'mail-followup', m });
     }

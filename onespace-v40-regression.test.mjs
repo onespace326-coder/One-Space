@@ -88,7 +88,7 @@ check('SQL publishes six tables and excludes connected_accounts', () => {
   assert.equal(read('supabase/migrations/202611070001_v40_enable_realtime.sql'), sql);
 });
 check('realtime script is loaded by index.html and cached by the service worker (V40)', () => {
-  assert.ok(html.includes('onespace-v40-realtime.js')); assert.ok(sw.includes('onespace-v40-realtime-1') && sw.includes('onespace-v40-realtime.js'));
+  assert.ok(html.includes('onespace-v40-realtime.js')); assert.ok(/onespace-v(40-realtime|41-people)-1/.test(sw) && sw.includes('onespace-v40-realtime.js'));
 });
 check('all changed scripts parse', () => { for (const f of ['onespace-v40-realtime.js', 'onespace-supabase-data.js', 'scheduled-tasks.js', 'onespace-v20-live.js', 'sw.js']) new vm.Script(read(f), { filename: f }); });
 

@@ -11,6 +11,7 @@
     googleMailActionUrl: fn('google-mail-action-OneSpace'),
     googleAttachmentUrl: fn('google-mail-attachment'),
     ariesChatUrl: fn('aries-chat'),
+    ariesSenderScanUrl: fn('aries-sender-scan'),
     ariesEmailScanUrl: fn('aries-email-scan'),
     ariesHealthUrl: fn('aries-health'),
     ariesApproveReplyUrl: fn('aries-approve-reply')
